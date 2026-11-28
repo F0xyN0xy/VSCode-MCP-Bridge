@@ -6,39 +6,36 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 
 MAX_GIT_OUTPUT = 120_000
 GIT_TIMEOUT_SECONDS = 15
 SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 
 
+class GitCommandFailed(Exception):
+    """Internal signal for an unsuccessful, allowlisted Git command."""
+
+
 def register_git_tools(server, get_project: Callable, resolve_inside: Callable) -> None:
     """Register a small allowlist of read-only Git commands."""
 
-    def repository_root(project: str) -> Path:
-        root = get_project(project)
+    def resolve_project(project: str) -> Path:
         try:
-            result = run_git(root, ["rev-parse", "--show-toplevel"])
-        except RuntimeError as exc:
-            raise ValueError(f"{project!r} is not a Git repository.") from exc
-
-        git_root = Path(result["stdout"].strip()).resolve(strict=True)
-
-        if git_root != root.resolve(strict=True):
-            raise ValueError(
-                "Git commands are restricted to the selected project root; "
-                "nested or parent repositories are not supported."
-            )
-
-        return root
+            return get_project(project)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise ToolError("The selected project does not exist.") from exc
 
     def run_git(root: Path, args: list[str]) -> dict:
         env = {
             "PATH": os.environ.get("PATH", ""),
-            "HOME": __import__("os").environ.get("HOME", ""),
-            "USERPROFILE": __import__("os").environ.get("USERPROFILE", ""),
-            "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", ""),
-            "WINDIR": __import__("os").environ.get("WINDIR", ""),
+            "HOME": os.environ.get("HOME", ""),
+            "USERPROFILE": os.environ.get("USERPROFILE", ""),
+            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+            "WINDIR": os.environ.get("WINDIR", ""),
             "GIT_OPTIONAL_LOCKS": "0",
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_PAGER": "cat",
@@ -62,22 +59,23 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
                 check=False,
             )
         except FileNotFoundError as exc:
-            raise RuntimeError("Git was not found on PATH.") from exc
+            raise ToolError("Git executable was not found on PATH.") from exc
         except subprocess.TimeoutExpired as exc:
-            raise TimeoutError(
-                f"Git command exceeded {GIT_TIMEOUT_SECONDS} seconds."
+            raise ToolError(
+                f"Git command timed out after {GIT_TIMEOUT_SECONDS} seconds."
             ) from exc
 
         stdout = completed.stdout
-        stderr = completed.stderr
         truncated = len(stdout) > MAX_GIT_OUTPUT
 
         if truncated:
             stdout = stdout[:MAX_GIT_OUTPUT] + "\n...[output truncated]"
 
         if completed.returncode != 0:
-            message = stderr.strip() or stdout.strip() or "Git command failed."
-            raise RuntimeError(message[:4000])
+            # Keep raw stderr out of tool responses: it can contain local paths
+            # or repository-controlled text. Callers translate this internal
+            # signal into a safe, operation-specific ToolError.
+            raise GitCommandFailed()
 
         return {
             "returncode": completed.returncode,
@@ -85,11 +83,45 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             "truncated": truncated,
         }
 
+    def run_git_or_error(root: Path, args: list[str], message: str) -> dict:
+        try:
+            return run_git(root, args)
+        except GitCommandFailed as exc:
+            raise ToolError(message) from exc
+
+    def repository_root(project: str) -> Path:
+        root = resolve_project(project)
+
+        try:
+            result = run_git(root, ["rev-parse", "--show-toplevel"])
+        except GitCommandFailed as exc:
+            raise ToolError(
+                "The selected project is not a Git repository."
+            ) from exc
+
+        git_root = Path(result["stdout"].strip()).resolve(strict=True)
+
+        if git_root != root.resolve(strict=True):
+            raise ToolError(
+                "Git commands are restricted to the selected project root; "
+                "nested or parent repositories are not supported."
+            )
+
+        return root
+
     def validate_path(root: Path, path: str | None) -> str | None:
         if path is None or path == "":
             return None
 
-        target = resolve_inside(root, path)
+        try:
+            target = resolve_inside(root, path)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise ToolError(
+                "The Git path must exist inside the selected project."
+            ) from exc
+
         relative = target.relative_to(root)
         return relative.as_posix()
 
@@ -98,9 +130,10 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         """Show the current branch and working-tree status (read-only)."""
 
         root = repository_root(project)
-        result = run_git(
+        result = run_git_or_error(
             root,
             ["status", "--short", "--branch", "--untracked-files=normal"],
+            "Git could not read the repository status.",
         )
         return {
             "project": project,
@@ -126,7 +159,11 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         if relative is not None:
             args.append(relative)
 
-        result = run_git(root, args)
+        result = run_git_or_error(
+            root,
+            args,
+            "Git could not produce the requested diff.",
+        )
         return {
             "project": project,
             "staged": staged,
@@ -140,10 +177,10 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         """List recent commits without modifying repository state."""
 
         if not 1 <= max_count <= 30:
-            raise ValueError("max_count must be between 1 and 30.")
+            raise ToolError("max_count must be between 1 and 30.")
 
         root = repository_root(project)
-        result = run_git(
+        result = run_git_or_error(
             root,
             [
                 "log",
@@ -151,6 +188,7 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
                 "--date=iso-strict",
                 "--pretty=format:%h%x09%ad%x09%an%x09%s",
             ],
+            "Git could not read the commit history.",
         )
         return {
             "project": project,
@@ -163,10 +201,15 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         """List local branches and identify the current branch."""
 
         root = repository_root(project)
-        current = run_git(root, ["branch", "--show-current"])
-        branches = run_git(
+        current = run_git_or_error(
+            root,
+            ["branch", "--show-current"],
+            "Git could not read the current branch.",
+        )
+        branches = run_git_or_error(
             root,
             ["branch", "--format=%(refname:short)"],
+            "Git could not list local branches.",
         )
         return {
             "project": project,
@@ -183,13 +226,22 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         """Show a commit summary and patch; optionally limit it to one existing path."""
 
         if not SAFE_REF.fullmatch(commit) or commit.startswith("-") or ".." in commit:
-            raise ValueError("Invalid commit reference.")
+            raise ToolError("Invalid commit reference.")
 
         root = repository_root(project)
         relative = validate_path(root, path)
 
         # Resolve the reference to a commit before using it in git show.
-        verified = run_git(root, ["rev-parse", "--verify", f"{commit}^{{commit}}"])
+        try:
+            verified = run_git(
+                root,
+                ["rev-parse", "--verify", f"{commit}^{{commit}}"],
+            )
+        except GitCommandFailed as exc:
+            raise ToolError(
+                "The commit reference does not identify a valid commit."
+            ) from exc
+
         resolved_commit = verified["stdout"].strip()
 
         args = [
@@ -206,7 +258,11 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         if relative is not None:
             args.append(relative)
 
-        result = run_git(root, args)
+        result = run_git_or_error(
+            root,
+            args,
+            "Git could not show the requested commit.",
+        )
         return {
             "project": project,
             "commit": resolved_commit,

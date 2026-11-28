@@ -65,7 +65,7 @@ The workspace integration test creates a temporary test directory inside this re
 - Generated directories, symbolic links, and common credential-sensitive files are excluded.
 - File reads and writes are limited to 1 MB.
 - Filename and text searches inspect at most 10,000 files per request; text search also has a 50 MB read budget.
-- Search results report when a result or scan limit truncated the search.
+- Search results report when a result or scan limit truncated the search and count inaccessible directories skipped during traversal.
 - Writes to existing files require explicit `overwrite=True`.
 - Git commands are limited to status, diff, log, branch listing, show, explicit file staging, committing staged changes, and pushing the current branch to `origin`.
 - Staging accepts only explicitly named existing files (maximum 50 per call); bulk staging and credential-sensitive files are blocked.
@@ -80,6 +80,6 @@ This is a local development tool. Do not expose it to an untrusted network witho
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.
-- File reads use bounded binary reads to enforce the configured byte limits even if a file grows after its initial metadata check.
+- File reads use bounded binary reads to enforce the configured byte limits even if a file grows after its initial metadata check. Search tools report inaccessible directories instead of silently treating every scan as complete.
 - Git push restrictions reduce accidental or repository-config-driven redirection, but this remains a local development tool and should not be exposed to untrusted users or networks.
 - Git diff path filtering currently requires the selected path to exist in the working tree; deleted-file path filtering is not supported yet.

@@ -157,6 +157,24 @@ async def main():
 
         print("All three invalid Git inputs were safely rejected with clear errors!")
 
+        # A missing parent directory must return a clear validation error,
+        # not leak a FileNotFoundError traceback from pathlib.
+        missing_parent = await client.call_tool(
+            "write_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": f"{test_directory}/missing-parent/file.txt",
+                "content": "This must not be created.",
+            },
+        )
+        assert missing_parent.is_error, (
+            "write_file unexpectedly accepted a path with a missing parent."
+        )
+        missing_parent_text = str(missing_parent.content)
+        assert "Parent directory does not exist" in missing_parent_text, (
+            f"write_file returned an unclear missing-parent error: {missing_parent_text}"
+        )
+
         # 2. List coding projects
         print("\nTesting list_projects...")
 

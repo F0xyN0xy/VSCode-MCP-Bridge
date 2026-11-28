@@ -31,15 +31,9 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         except FileNotFoundError as exc:
             raise ToolError("The selected project does not exist.") from exc
 
-    def run_git(
-        root: Path,
-        args: list[str],
-        *,
-        allow_user_credentials: bool = False,
-    ) -> dict:
-        # Keep Git's environment deliberately small. Read-only operations do
-        # not load user/system Git configuration. Push may opt into the user's
-        # global credential.helper so Git Credential Manager can authenticate.
+    def run_git(root: Path, args: list[str]) -> dict:
+        # Keep Git's environment deliberately small and disable system/global
+        # configuration. Push supplies its required credential helper explicitly.
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", ""),

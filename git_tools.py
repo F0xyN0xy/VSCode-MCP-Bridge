@@ -365,6 +365,10 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             run_git(
                 root,
                 [
+                    # Git for Windows configures Credential Manager in the
+                    # system config. Keep that config disabled globally, but
+                    # explicitly enable only this credential helper for push.
+                    "-c", "credential.helper=manager",
                     "-c", "core.hooksPath=NUL",
                     "push", "--porcelain", "origin", "HEAD",
                 ],

@@ -61,7 +61,8 @@ Git access is implemented as a fixed allowlist of Git subcommands. There is no a
 - Store the Runtime API key in Windows Credential Manager.
 - Run the tunnel-client in the background and stop it from the manager.
 - Show separate tunnel-process, control-plane, MCP-child, and remote-workspace diagnostic states.
-- Display a live, color-highlighted tunnel log tail in the manager and open the full log.
+- Display a live, color-highlighted tunnel log tail in the manager; select and copy text with Ctrl+C, use Ctrl+A to select all, or copy the visible log with the Copy log button.
+- Open a GitHub bug-report draft when errors are detected; the sanitized report is copied to the clipboard instead of being placed in the URL (avoiding browser URL-length limits). Review it for private information before pasting and submitting; reports are never submitted automatically.
 - Minimize the manager to the Windows notification area.
 - Optionally launch the manager at sign-in for the current Windows user.
 

@@ -79,25 +79,33 @@ async def main() -> None:
             assert not committed.is_error, committed.content
             print("git_commit: passed")
 
-            pushed = await client.call_tool(
+            blocked_main = await client.call_tool(
                 "git_push",
                 {"project": project_name},
             )
-            assert not pushed.is_error, pushed.content
-            print("git_push to local bare remote: passed")
+            assert blocked_main.is_error, "git_push accepted the protected main branch."
+            assert "protected branch" in str(blocked_main.content).lower()
+            print("git_push protected-branch rejection: passed")
 
-        local_head = run_git(temporary_root, "rev-parse", "HEAD")
-        remote_head = run_git(
-            temporary_root,
-            "--git-dir",
-            str(remote_dir),
-            "rev-parse",
-            "refs/heads/main",
+            run_git(temporary_root, "branch", "-m", "feature/test-push")
+            blocked_local_remote = await client.call_tool(
+                "git_push",
+                {"project": project_name},
+            )
+            assert blocked_local_remote.is_error, (
+                "git_push accepted a local-file remote instead of requiring GitHub HTTPS."
+            )
+            assert "github" in str(blocked_local_remote.content).lower()
+            print("git_push non-GitHub remote rejection: passed")
+
+        remote_refs = run_git(
+            temporary_root, "--git-dir", str(remote_dir), "for-each-ref",
+            "--format=%(refname)",
         )
-        assert local_head == remote_head, (
-            f"Remote HEAD mismatch: local={local_head}, remote={remote_head}"
+        assert not remote_refs, (
+            f"Rejected pushes unexpectedly changed the remote: {remote_refs}"
         )
-        print("Remote commit verification: passed")
+        print("Rejected pushes left the local bare remote untouched.")
         print("All isolated Git write-tool tests passed.")
 
     finally:

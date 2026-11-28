@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +168,12 @@ def resolve_inside(base: Path, relative_path: str) -> Path:
         if current.is_symlink():
             raise ValueError("Access through symbolic links is blocked.")
 
-    candidate = current.resolve(strict=True)
+    try:
+        candidate = current.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ToolError("The requested path does not exist.") from exc
+    except OSError as exc:
+        raise ToolError("The requested path could not be resolved.") from exc
 
     if not candidate.is_relative_to(base):
         raise ValueError("Path escapes the permitted directory.")
@@ -189,19 +195,31 @@ def resolve_write_target(base: Path, relative_path: str) -> Path:
     if any(is_ignored_directory(part) for part in requested.parts):
         raise ValueError("Writing to excluded directories is blocked.")
 
-    parent = (base / requested.parent).resolve(strict=True)
-
-    if not parent.is_dir() or not parent.is_relative_to(base):
-        raise ValueError("Parent directory is outside the permitted project.")
-
-    # Reject symlinks in the requested parent path.
+    # Validate each parent component before resolving the complete path.
+    # This turns missing parents into a clear tool error rather than leaking
+    # a pathlib FileNotFoundError through the MCP server.
     current = base
     for part in requested.parent.parts:
         if part == ".":
             continue
         current = current / part
+
         if current.is_symlink():
-            raise ValueError("Writing through symbolic links is blocked.")
+            raise ToolError("Writing through symbolic links is blocked.")
+        if not current.exists():
+            raise ToolError(
+                "Parent directory does not exist. Create it first with create_directory."
+            )
+        if not current.is_dir():
+            raise ToolError("A parent path component is not a directory.")
+
+    try:
+        parent = current.resolve(strict=True)
+    except OSError as exc:
+        raise ToolError("The parent directory could not be resolved.") from exc
+
+    if not parent.is_dir() or not parent.is_relative_to(base):
+        raise ToolError("Parent directory is outside the permitted project.")
 
     target = parent / requested.name
 

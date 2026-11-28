@@ -4,7 +4,7 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
-![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-informational)
+![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational)
 ![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 [![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
@@ -36,6 +36,11 @@ A local Model Context Protocol (MCP) server and Windows desktop manager for insp
 - Create directories and write files with overwrite protection.
 - Search filenames and file contents.
 - Inspect project trees and file metadata.
+- Read live VS Code Problems diagnostics (errors, warnings, information and hints) through the companion extension.
+
+### VS Code diagnostics
+
+The companion extension in `vscode-extension/` exports the Problems panel diagnostics for open workspace folders to `%APPDATA%\\VSCodeMCPBridge\\diagnostics`. The MCP tools `vscode_diagnostics` and `vscode_diagnostic_summary` expose the latest snapshot. Snapshots are checked against the selected project path and marked stale after 15 minutes. After its Marketplace release, install **VS Code MCP Bridge Diagnostics** (publisher `foxynoxy`) directly from the VS Code Extensions view. See [the extension guide](vscode-extension/README.md).
 
 ### Git tools
 
@@ -86,6 +91,10 @@ python -m pip install -r requirements.txt
 If PowerShell blocks activation, use the Python executable inside `.venv` directly or follow your organization's approved PowerShell policy. Do not weaken machine-wide execution policy just for this project.
 
 Download the official tunnel-client from the release link shown in the manager. Keep the executable in a stable location and select it in the setup window.
+
+## Enable VS Code diagnostics
+
+For local development, open the `vscode-extension` folder in VS Code and press `F5` to test it in an Extension Development Host. For regular use, install **VS Code MCP Bridge Diagnostics** (publisher `foxynoxy`) from the VS Code Extensions view after its Marketplace release. The extension is a companion: the local MCP Bridge server and tunnel still need to be configured separately. See [vscode-extension/README.md](vscode-extension/README.md).
 
 ## Run locally
 

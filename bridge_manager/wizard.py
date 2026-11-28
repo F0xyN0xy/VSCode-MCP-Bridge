@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,16 @@ from bridge_manager.tray import TrayController
 TUNNELS_URL = "https://platform.openai.com/settings/organization/tunnels"
 RUNTIME_KEYS_URL = "https://platform.openai.com/settings/organization/api-keys"
 TUNNEL_DOWNLOAD_URL = "https://github.com/openai/tunnel-client/releases/latest"
+GITHUB_NEW_ISSUE_URL = "https://github.com/F0xyN0xy/VSCode-MCP-Bridge/issues/new"
+
+
+def sanitize_report_text(value: str) -> str:
+    """Remove common credential formats before placing logs in an issue draft."""
+    value = re.sub(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)((?:api[_ -]?key|token|secret|password)\s*[:=]\s*)[^\s,;]+", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)\bsk-[A-Za-z0-9_-]{12,}\b", "[REDACTED_KEY]", value)
+    value = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]", value)
+    return value
 
 
 class SetupWizard:
@@ -170,7 +181,10 @@ class SetupWizard:
         self.stop_button = ttk.Button(actions, text="■  Stop tunnel", command=self._stop_runtime, state="disabled")
         self.stop_button.pack(side="left", padx=(0, 8))
         ttk.Button(actions, text="Run diagnostics", command=self._save_and_test).pack(side="left", padx=(0, 8))
-        ttk.Button(actions, text="Open log file", command=self._open_log).pack(side="left")
+        ttk.Button(actions, text="Open log file", command=self._open_log).pack(side="left", padx=(0, 8))
+        ttk.Button(actions, text="Copy log", command=self._copy_log).pack(side="left", padx=(0, 8))
+        self.report_button = ttk.Button(actions, text="Report issue on GitHub", command=self._report_issue, state="disabled")
+        self.report_button.pack(side="left")
 
         log_panel = ttk.Frame(self.dashboard, style="Panel.TFrame", padding=12)
         log_panel.pack(fill="both", expand=True)
@@ -189,6 +203,14 @@ class SetupWizard:
         self.log_view.tag_configure("success", foreground=self.GREEN)
         self.log_view.tag_configure("warning", foreground=self.YELLOW)
         self.log_view.tag_configure("muted", foreground=self.MUTED)
+        self.log_view.bind("<Control-c>", self._copy_selected_log)
+        self.log_view.bind("<Control-C>", self._copy_selected_log)
+        self.log_view.bind("<Control-a>", self._select_all_log)
+        self.log_view.bind("<Control-A>", self._select_all_log)
+        self.log_menu = tk.Menu(self.log_view, tearoff=False)
+        self.log_menu.add_command(label="Copy", command=self._copy_selected_log)
+        self.log_menu.add_command(label="Copy all", command=self._copy_log)
+        self.log_view.bind("<Button-3>", self._show_log_menu)
 
     def _build_setup(self) -> None:
         account = ttk.LabelFrame(self.setup_tab, text="OpenAI tunnel credentials", padding=12)
@@ -370,9 +392,10 @@ class SetupWizard:
     def _refresh_diagnostics(self, lines: list[str]) -> None:
         running = self.runtime is not None and self.runtime.is_running
         self.diag_vars["process"].set("Running" if running else "Stopped")
+        server_name = Path(self.server_path.get().strip()).name or "MCP server"
         if not running:
             self.diag_vars["control"].set("Offline")
-            self.diag_vars["mcp"].set("Not running")
+            self.diag_vars["mcp"].set(f"{server_name} · stopped")
             self.diag_vars["workspace"].set("Not verified")
             self.header_status.configure(text="● OFFLINE", fg=self.MUTED)
             return
@@ -393,11 +416,14 @@ class SetupWizard:
         else:
             control = "Starting…"
         if mcp_failure:
-            mcp = "Failed"
+            mcp = f"{server_name} · failed"
         elif mcp_started:
-            mcp = "Started"
+            mcp = f"{server_name} · started"
         else:
-            mcp = "Unknown"
+            # The tunnel log does not expose a reliable MCP child-process
+            # status on every version. Show the configured server identity
+            # instead of the unhelpful and potentially misleading "Unknown".
+            mcp = f"{server_name} · configured"
 
         self.diag_vars["control"].set(control)
         self.diag_vars["mcp"].set(mcp)
@@ -436,6 +462,12 @@ class SetupWizard:
         lines = self._read_log_tail()
         self._refresh_diagnostics(lines)
         self._refresh_log_view(lines)
+        has_error = (
+            (self.runtime is not None and self.runtime.exit_code not in (None, 0))
+            or any(any(word in line.lower() for word in ("error", "failed", "unauthorized", "panic", "traceback")) for line in lines)
+            or any(variable.get() in ("Auth error", "Poll error", "Failed") for variable in self.diag_vars.values())
+        )
+        self.report_button.configure(state="normal" if has_error else "disabled")
         if running:
             self.status.set("Tunnel-client process is running. Check each diagnostic above for actual readiness.")
         elif self.runtime is not None and self.runtime.exit_code is not None:
@@ -469,6 +501,88 @@ class SetupWizard:
             self.status.set("Running in the notification area. Use the tray icon to reopen.")
         else:
             self._exit()
+
+    def _copy_selected_log(self, _event=None):
+        try:
+            selected = self.log_view.get("sel.first", "sel.last")
+        except tk.TclError:
+            return "break"
+        self.root.clipboard_clear()
+        self.root.clipboard_append(selected)
+        self.status.set("Selected log text copied to clipboard.")
+        return "break"
+
+    def _select_all_log(self, _event=None):
+        self.log_view.tag_add("sel", "1.0", "end-1c")
+        self.log_view.mark_set("insert", "1.0")
+        self.log_view.see("insert")
+        return "break"
+
+    def _copy_log(self) -> None:
+        content = self.log_view.get("1.0", "end-1c")
+        if not content:
+            self.status.set("There is no log output to copy yet.")
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(content)
+        self.status.set("Visible log output copied to clipboard.")
+
+    def _show_log_menu(self, event) -> None:
+        try:
+            self.log_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.log_menu.grab_release()
+
+    def _report_issue(self) -> None:
+        # Prefer the same log source used by the live manager view. If the
+        # backing file cannot be read, fall back to the currently displayed
+        # text so a report does not silently contain an empty log section.
+        lines = self._read_log_tail(limit=100)
+        raw_log = "".join(lines)
+        if not raw_log and hasattr(self, "log_view"):
+            raw_log = self.log_view.get("1.0", "end-1c")
+        log_text = sanitize_report_text(raw_log)[-12000:]
+        if not log_text.strip():
+            log_text = "[No log output was available when this report was generated.]"
+        exit_code = self.runtime.exit_code if self.runtime is not None else None
+        exit_text = str(exit_code) if exit_code is not None else "Not available"
+        diagnostics = "\n".join(
+            f"- {name.title()}: {variable.get()}"
+            for name, variable in self.diag_vars.items()
+        )
+        body = (
+            "## Problem description\n\n"
+            "Please describe what happened and what you expected.\n\n"
+            "## Diagnostics\n"
+            f"- Application version: 0.8.0\n"
+            f"- Tunnel process exit code: {exit_text}\n"
+            f"{diagnostics}\n\n"
+            "## Recent sanitized log output\n"
+            "```text\n"
+            f"{log_text}\n"
+            "```\n\n"
+            "Please review this report and remove any private information before submitting."
+        )
+        # Keep the log out of the URL: browser URL limits can silently truncate
+        # large prefilled GitHub issue drafts. Copy the complete report instead.
+        self.root.clipboard_clear()
+        self.root.clipboard_append(body)
+        opened = webbrowser.open(f"{GITHUB_NEW_ISSUE_URL}?title=Bug%20report%3A%20VS%20Code%20MCP%20Bridge")
+        if opened:
+            self.status.set("Sanitized report copied. Paste it into the GitHub issue form and review it before submitting.")
+            messagebox.showinfo(
+                "GitHub issue report",
+                "The sanitized report has been copied to your clipboard. "
+                "Paste it into the issue description (Ctrl+V), review it for "
+                "private information, then submit it on GitHub.",
+            )
+        else:
+            self.status.set("Report copied, but the GitHub page could not be opened.")
+            messagebox.showwarning(
+                "GitHub issue report",
+                "The report was copied to your clipboard, but the browser could "
+                "not be opened. Open the repository's Issues page and paste the report.",
+            )
 
     def _open_log(self) -> None:
         if self.runtime is None or not self.runtime.log_path.exists():

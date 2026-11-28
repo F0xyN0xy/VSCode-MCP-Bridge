@@ -29,7 +29,15 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         except FileNotFoundError as exc:
             raise ToolError("The selected project does not exist.") from exc
 
-    def run_git(root: Path, args: list[str]) -> dict:
+    def run_git(
+        root: Path,
+        args: list[str],
+        *,
+        allow_user_credentials: bool = False,
+    ) -> dict:
+        # Keep Git's environment deliberately small. Read-only operations do
+        # not load user/system Git configuration. Push may opt into the user's
+        # global credential.helper so Git Credential Manager can authenticate.
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", ""),
@@ -40,8 +48,10 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_PAGER": "cat",
             "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CONFIG_GLOBAL": "NUL",
         }
+
+        if not allow_user_credentials:
+            env["GIT_CONFIG_GLOBAL"] = "NUL"
 
         try:
             completed = subprocess.run(
@@ -341,8 +351,17 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             root, ["remote", "get-url", "origin"],
             "The repository has no origin remote configured.",
         )
-        run_git_or_error(
-            root, ["push", "--porcelain", "origin", "HEAD"],
-            "Push failed. Check network access, remote permissions, and Git credentials.",
-        )
+        try:
+            run_git(
+                root,
+                [
+                    "-c", "core.hooksPath=NUL",
+                    "push", "--porcelain", "origin", "HEAD",
+                ],
+                allow_user_credentials=True,
+            )
+        except GitCommandFailed as exc:
+            raise ToolError(
+                "Push failed. Check network access, remote permissions, and Git credentials."
+            ) from exc
         return {"project": project, "remote": "origin", "branch": branch, "status": "pushed"}

@@ -534,8 +534,16 @@ class SetupWizard:
             self.log_menu.grab_release()
 
     def _report_issue(self) -> None:
+        # Prefer the same log source used by the live manager view. If the
+        # backing file cannot be read, fall back to the currently displayed
+        # text so a report does not silently contain an empty log section.
         lines = self._read_log_tail(limit=100)
-        log_text = sanitize_report_text("".join(lines))[-12000:]
+        raw_log = "".join(lines)
+        if not raw_log and hasattr(self, "log_view"):
+            raw_log = self.log_view.get("1.0", "end-1c")
+        log_text = sanitize_report_text(raw_log)[-12000:]
+        if not log_text.strip():
+            log_text = "[No log output was available when this report was generated.]"
         exit_code = self.runtime.exit_code if self.runtime is not None else None
         exit_text = str(exit_code) if exit_code is not None else "Not available"
         diagnostics = "\n".join(

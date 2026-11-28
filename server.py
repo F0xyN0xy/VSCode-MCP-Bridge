@@ -216,6 +216,7 @@ def resolve_write_target(base: Path, relative_path: str) -> Path:
 
 def iter_project_files(
     project_root: Path,
+    on_error=None,
 ):
     """Yield regular, permitted files without following symbolic links."""
 
@@ -223,6 +224,7 @@ def iter_project_files(
         project_root,
         topdown=True,
         followlinks=False,
+        onerror=on_error,
     ):
         current_path = Path(current)
 
@@ -284,11 +286,17 @@ def list_files(
 
     entries = []
     truncated = False
+    skipped_directories = 0
+
+    def on_walk_error(_error):
+        nonlocal skipped_directories
+        skipped_directories += 1
 
     for current, dirs, files in os.walk(
         base,
         topdown=True,
         followlinks=False,
+        onerror=on_walk_error,
     ):
         current_path = Path(current)
         depth = len(current_path.relative_to(base).parts)
@@ -347,6 +355,7 @@ def list_files(
         "directory": str(base.relative_to(project_root)),
         "entries": entries,
         "truncated": truncated,
+        "skipped_directories": skipped_directories,
     }
 
 
@@ -502,10 +511,15 @@ def search_files(
     needle = query.casefold()
     results = []
     scanned_files = 0
+    skipped_directories = 0
     truncated = False
 
+    def on_walk_error(_error):
+        nonlocal skipped_directories
+        skipped_directories += 1
+
     for project_name, project_root in get_project_roots(project):
-        for file_path in iter_project_files(project_root):
+        for file_path in iter_project_files(project_root, on_error=on_walk_error):
             if scanned_files >= MAX_SEARCH_FILES:
                 truncated = True
                 break
@@ -539,6 +553,7 @@ def search_files(
         "result_count": len(results),
         "scanned_files": scanned_files,
         "scan_limit": MAX_SEARCH_FILES,
+        "skipped_directories": skipped_directories,
         "truncated": truncated,
     }
 
@@ -571,10 +586,15 @@ def search_text(
     scanned_bytes = 0
     skipped_large_files = 0
     skipped_non_text_files = 0
+    skipped_directories = 0
     truncated = False
 
+    def on_walk_error(_error):
+        nonlocal skipped_directories
+        skipped_directories += 1
+
     for project_name, project_root in get_project_roots(project):
-        for file_path in iter_project_files(project_root):
+        for file_path in iter_project_files(project_root, on_error=on_walk_error):
             if scanned_files >= MAX_SEARCH_FILES:
                 truncated = True
                 break
@@ -657,6 +677,7 @@ def search_text(
         "scan_limit": MAX_SEARCH_FILES,
         "skipped_large_files": skipped_large_files,
         "skipped_non_text_files": skipped_non_text_files,
+        "skipped_directories": skipped_directories,
         "truncated": truncated,
     }
 

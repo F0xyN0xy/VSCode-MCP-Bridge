@@ -66,6 +66,7 @@ async def main() -> None:
             command=sys.executable,
             args=[str(SERVER_FILE)],
             cwd=str(PROJECT_DIR),
+            env=os.environ.copy(),
         )
 
         async with Client(parameters) as client:

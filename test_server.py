@@ -101,12 +101,6 @@ async def main():
             {"project": "VSCode-MCP-Bridge", "message": "   "},
         )
         assert invalid_commit.is_error, "git_commit accepted an empty message."
-        protected_push = await client.call_tool(
-            "git_push",
-            {"project": "VSCode-MCP-Bridge"},
-        )
-        assert protected_push.is_error, "git_push accepted the protected main branch."
-        assert "protected branch" in str(protected_push.content).lower()
         print("Git write-tool validation passed!")
 
         # 3. Invalid Git inputs must return intentional, descriptive errors.

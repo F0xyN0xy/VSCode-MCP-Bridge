@@ -297,7 +297,17 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             target = root / relative
             if not target.is_file():
                 raise ToolError("Only individual existing files can be staged.")
-            if target.name.lower() in {".env", ".npmrc", ".pypirc", "credentials.json", "secrets.json"} or target.name.lower().startswith(".env.") or target.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".keystore"}:
+            filename = target.name.lower()
+            if (
+                filename in {
+                    ".env", ".npmrc", ".pypirc",
+                    "credentials.json", "secrets.json",
+                }
+                or filename.startswith((".env.", "id_rsa", "id_ed25519"))
+                or target.suffix.lower() in {
+                    ".pem", ".key", ".p12", ".pfx", ".keystore",
+                }
+            ):
                 raise ToolError("Staging credential-sensitive files is blocked.")
             if relative == ".git" or relative.startswith(".git/"):
                 raise ToolError("Git metadata cannot be staged.")

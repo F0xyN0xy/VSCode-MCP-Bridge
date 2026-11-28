@@ -1,5 +1,6 @@
 """Read-only Git inspection tools for the VS Code MCP Bridge."""
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -16,10 +17,10 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
 
     def repository_root(project: str) -> Path:
         root = get_project(project)
-        result = run_git(root, ["rev-parse", "--show-toplevel"])
-
-        if result["returncode"] != 0:
-            raise ValueError(f"{project!r} is not a Git repository.")
+        try:
+            result = run_git(root, ["rev-parse", "--show-toplevel"])
+        except RuntimeError as exc:
+            raise ValueError(f"{project!r} is not a Git repository.") from exc
 
         git_root = Path(result["stdout"].strip()).resolve(strict=True)
 
@@ -33,7 +34,7 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
 
     def run_git(root: Path, args: list[str]) -> dict:
         env = {
-            "PATH": __import__("os").environ.get("PATH", ""),
+            "PATH": os.environ.get("PATH", ""),
             "HOME": __import__("os").environ.get("HOME", ""),
             "USERPROFILE": __import__("os").environ.get("USERPROFILE", ""),
             "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", ""),

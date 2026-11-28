@@ -1,10 +1,32 @@
 # VS Code MCP Bridge
 
+[![CI](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/actions/workflows/ci.yml)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
+![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
+![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-informational)
+![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
+[![Security Policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
+[![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
+
 A local Model Context Protocol (MCP) server for inspecting and editing projects inside a restricted Windows `Documents/Coding` workspace.
 
-## Current status
+> **Project status:** Active development. The current implementation is designed for a single-user local Windows development environment. It is not intended to be exposed directly to untrusted networks.
 
-The workspace server is version **0.7.0** (security-hardening branch). This version hardens bounded file reads and Git push restrictions.
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Run locally](#run-locally)
+- [Run integration tests](#run-integration-tests)
+- [Workspace scope and safety](#workspace-scope-and-safety)
+- [Security](#security)
+- [Contributing](#contributing)
+- [Code of conduct](#code-of-conduct)
+- [Known limitations](#known-limitations)
+
+## Features
 
 ### Workspace tools
 
@@ -29,17 +51,26 @@ Git access is implemented as a fixed allowlist of Git subcommands. There is no a
 
 ## Requirements
 
-- Python 3.12+
-- The MCP Python SDK 2.x
-- Git available on `PATH`
+- Windows (the CI workflow runs on Windows).
+- Python 3.12 or newer.
+- The MCP Python SDK 2.x.
+- Git available on `PATH`.
 
-Install the dependency in a virtual environment:
+## Installation
+
+Clone the repository and create a virtual environment:
 
 ```powershell
+git clone https://github.com/F0xyN0xy/VSCode-MCP-Bridge.git
+cd VSCode-MCP-Bridge
+
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install "mcp[cli]"
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
+
+If PowerShell blocks activation, use the Python executable inside `.venv` directly or follow your organization's approved PowerShell policy. Do not weaken machine-wide execution policy just for this project.
 
 ## Run locally
 
@@ -47,20 +78,25 @@ python -m pip install "mcp[cli]"
 python server.py
 ```
 
-The server uses STDIO transport and is intended to be launched by an MCP-compatible client.
+The server uses STDIO transport and is intended to be launched by an MCP-compatible client. Running `server.py` directly is useful for development; a production-style background launcher and installer are not yet included.
 
 ## Run integration tests
 
 ```powershell
+python -m compileall -q server.py git_tools.py test_server.py test_git_write_tools.py
 python test_server.py
 python test_git_write_tools.py
 ```
 
-The workspace integration test creates a temporary test directory inside this repository and removes it after a successful run. It also checks Git tool discovery and rejects invalid Git write-tool inputs without changing repository state. The separate Git write-tool test creates a disposable project and local bare remote under Documents/Coding, verifies staging and committing, confirms that protected branches and non-GitHub remotes are rejected without changing the remote, and removes the temporary project.
+The workspace integration test creates a temporary test directory inside this repository and registers process-exit cleanup so the directory is also removed when the test process exits after a failure. It checks Git tool discovery, workspace operations, safety restrictions, and invalid Git write-tool inputs without intentionally changing repository state.
+
+The separate Git write-tool test creates a disposable project and local bare remote under the configured workspace root, verifies staging and committing, confirms that protected branches and non-GitHub remotes are rejected without changing the remote, and removes the temporary project.
+
+The Git write-tool test uses `MCP_WORKSPACE_ROOT` when set; otherwise it defaults to `~/Documents/Coding`. The CI workflow configures an isolated temporary workspace for its runner.
 
 ## Workspace scope and safety
 
-- Workspace root: `~/Documents/Coding`
+- Default workspace root: `~/Documents/Coding`; it can be overridden with `MCP_WORKSPACE_ROOT`.
 - Only direct child project directories are selectable.
 - Generated directories, symbolic links, and common credential-sensitive files are excluded.
 - File reads and writes are limited to 1 MB.
@@ -74,12 +110,30 @@ The workspace integration test creates a temporary test directory inside this re
 - Git output is capped and commands have a timeout.
 - Expected Git-tool validation and command failures return descriptive MCP tool errors. Raw Git stderr is not returned because it can contain local paths or repository-controlled text.
 
-This is a local development tool. Do not expose it to an untrusted network without a separate security review and appropriate authentication and authorization.
+## Security
 
-## Known limitations and review notes
+Security is a core design concern, but these application-level checks are not a substitute for OS-level isolation.
+
+- Read [SECURITY.md](SECURITY.md) for supported versions and responsible vulnerability reporting.
+- Do not expose this server or its tunnel endpoint to an untrusted network.
+- Keep API keys, tunnel credentials, access tokens, and other secrets out of source control, logs, screenshots, and issue reports.
+- Use a dedicated, least-privilege Windows account and restrict filesystem permissions where practical.
+- Review proposed file changes and Git operations before allowing them to affect important projects.
+- The bridge intentionally has no arbitrary shell or command-execution tool.
+
+## Contributing
+
+Contributions, bug reports, documentation improvements, and security-minded code reviews are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Code of conduct
+
+Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). The project aims to maintain a respectful, constructive environment for everyone.
+
+## Known limitations
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.
-- File reads use bounded binary reads to enforce the configured byte limits even if a file grows after its initial metadata check. Search tools report inaccessible directories instead of silently treating every scan as complete.
+- File reads use bounded binary reads to enforce configured byte limits even if a file grows after its initial metadata check. Search tools report inaccessible directories instead of silently treating every scan as complete.
 - Git push restrictions reduce accidental or repository-config-driven redirection, but this remains a local development tool and should not be exposed to untrusted users or networks.
 - Git diff path filtering currently requires the selected path to exist in the working tree; deleted-file path filtering is not supported yet.
+- A background manager, system-tray interface, and installer are not implemented yet.

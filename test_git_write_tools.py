@@ -1,10 +1,11 @@
 """Isolated integration tests for Git add, commit, and push tools.
 
-Creates a temporary project and local bare remote under Documents/Coding.
-No GitHub repository or existing project is modified.
+Creates a temporary project and local bare remote inside the configured
+workspace root. No GitHub repository or existing project is modified.
 """
 
 import asyncio
+import os
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,12 @@ from pathlib import Path
 from mcp import Client, StdioServerParameters
 
 
-WORKSPACE_ROOT = Path.home() / "Documents" / "Coding"
+WORKSPACE_ROOT = Path(
+    os.environ.get(
+        "MCP_WORKSPACE_ROOT",
+        str(Path.home() / "Documents" / "Coding"),
+    )
+).resolve(strict=True)
 PROJECT_DIR = Path(__file__).resolve().parent
 SERVER_FILE = PROJECT_DIR / "server.py"
 

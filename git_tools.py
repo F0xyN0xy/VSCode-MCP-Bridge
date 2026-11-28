@@ -52,8 +52,9 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             "GIT_CONFIG_NOSYSTEM": "1",
         }
 
-        if not allow_user_credentials:
-            env["GIT_CONFIG_GLOBAL"] = "NUL"
+        # Never load global Git configuration. The push operation explicitly
+        # supplies the one credential helper it needs on Windows.
+        env["GIT_CONFIG_GLOBAL"] = "NUL"
 
         try:
             completed = subprocess.run(
@@ -369,16 +370,23 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             root, ["remote", "get-url", "--push", "origin"],
             "The repository has no origin push URL configured.",
         )["stdout"].strip()
-        parsed_url = urlsplit(push_url)
+        try:
+            parsed_url = urlsplit(push_url)
+            port = parsed_url.port
+        except ValueError as exc:
+            raise ToolError("The origin push URL is malformed.") from exc
+
+        path_parts = [part for part in parsed_url.path.split("/") if part]
         if (
             parsed_url.scheme != "https"
             or parsed_url.hostname != "github.com"
             or parsed_url.username is not None
             or parsed_url.password is not None
-            or parsed_url.port not in (None, 443)
+            or port not in (None, 443)
             or parsed_url.query
             or parsed_url.fragment
-            or len([part for part in parsed_url.path.split("/") if part]) not in (2,)
+            or len(path_parts) != 2
+            or any(part in {".", ".."} or "%" in part for part in path_parts)
         ):
             raise ToolError(
                 "Push is restricted to credential-free HTTPS GitHub repository URLs."
@@ -409,7 +417,6 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
                     "-c", "core.hooksPath=NUL",
                     "push", "--porcelain", "origin", "HEAD",
                 ],
-                allow_user_credentials=True,
             )
         except GitCommandFailed as exc:
             raise ToolError(

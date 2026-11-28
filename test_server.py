@@ -36,7 +36,7 @@ async def main():
 
     print("Connecting to MCP server over STDIO...")
 
-    async with Client(parameters) as client:
+    async with Client(server=parameters) as client:
         print("\nConnected successfully!")
 
         # 1. Discover registered tools

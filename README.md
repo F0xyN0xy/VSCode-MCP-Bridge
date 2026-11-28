@@ -23,7 +23,7 @@ The workspace server is version **0.5.0**. This version adds restricted Git writ
 - `git_show` — commit details and patch, optionally scoped to a file.
 - `git_add` — stage explicitly named existing files (up to 50).
 - `git_commit` — commit staged changes with a supplied single-line message; local Git hooks are skipped to prevent repository hooks from executing code through the bridge.
-- `git_push` — push the current branch to `origin` without force-pushing.
+- `git_push` — push the current branch to `origin` without force-pushing. On Windows, it explicitly enables Git Credential Manager (`credential.helper=manager`) for this operation while keeping the rest of system-wide Git configuration disabled; local push hooks are skipped.
 
 Git access is implemented as a fixed allowlist of Git subcommands. There is no arbitrary command or shell execution tool. Explicit write tools are available for staging named files, committing staged changes, and pushing the current branch to the fixed `origin` remote. They never force-push.
 
@@ -55,7 +55,7 @@ The server uses STDIO transport and is intended to be launched by an MCP-compati
 python test_server.py
 ```
 
-The integration test creates a temporary test directory inside this repository and removes it after a successful run. It also checks Git tool discovery and rejects invalid Git write-tool inputs without changing repository state.
+The workspace integration test creates a temporary test directory inside this repository and removes it after a successful run. It also checks Git tool discovery and rejects invalid Git write-tool inputs without changing repository state. The separate Git write-tool test creates a disposable project and local bare remote under Documents/Coding, verifies add/commit/push end to end, and removes the temporary project.
 
 ## Workspace scope and safety
 

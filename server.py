@@ -735,5 +735,10 @@ def get_file_info(project: str, path: str) -> dict:
     }
 
 
+from git_tools import register_git_tools
+
+register_git_tools(server, get_project, resolve_inside)
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

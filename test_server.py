@@ -53,6 +53,11 @@ async def main():
             "search_text",
             "get_project_tree",
             "get_file_info",
+            "git_status",
+            "git_diff",
+            "git_log",
+            "git_branch",
+            "git_show",
         }
 
         missing_tools = expected_tools - tool_names

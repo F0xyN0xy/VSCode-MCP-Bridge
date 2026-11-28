@@ -4,7 +4,7 @@ A local Model Context Protocol (MCP) server for inspecting and editing projects 
 
 ## Current status
 
-The workspace server is version **0.5.0**. This version adds restricted Git write tools alongside read-only inspection tools.
+The workspace server is version **0.6.0**. This version adds bounded workspace search and expanded file-access safety tests.
 
 ### Workspace tools
 
@@ -53,6 +53,7 @@ The server uses STDIO transport and is intended to be launched by an MCP-compati
 
 ```powershell
 python test_server.py
+python test_git_write_tools.py
 ```
 
 The workspace integration test creates a temporary test directory inside this repository and removes it after a successful run. It also checks Git tool discovery and rejects invalid Git write-tool inputs without changing repository state. The separate Git write-tool test creates a disposable project and local bare remote under Documents/Coding, verifies add/commit/push end to end, and removes the temporary project.
@@ -63,7 +64,8 @@ The workspace integration test creates a temporary test directory inside this re
 - Only direct child project directories are selectable.
 - Generated directories, symbolic links, and common credential-sensitive files are excluded.
 - File reads and writes are limited to 1 MB.
-- Text search has a 50 MB scan budget.
+- Filename and text searches inspect at most 10,000 files per request; text search also has a 50 MB read budget.
+- Search results report when a result or scan limit truncated the search.
 - Writes to existing files require explicit `overwrite=True`.
 - Git commands are limited to status, diff, log, branch listing, show, explicit file staging, committing staged changes, and pushing the current branch to `origin`.
 - Staging accepts only explicitly named existing files (maximum 50 per call); bulk staging and credential-sensitive files are blocked.
@@ -77,6 +79,5 @@ This is a local development tool. Do not expose it to an untrusted network witho
 ## Known limitations and review notes
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
-- The filename search currently has a result cap but no global scan budget; large workspaces may take a while to search.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.
 - Git diff path filtering currently requires the selected path to exist in the working tree; deleted-file path filtering is not supported yet.

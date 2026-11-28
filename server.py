@@ -31,12 +31,13 @@ IGNORED_DIRS = {
 MAX_FILE_SIZE = 1024 * 1024  # 1 MB
 MAX_LIST_ENTRIES = 500
 MAX_SEARCH_RESULTS = 100
+MAX_SEARCH_FILES = 10_000  # Maximum files inspected by either search tool
 MAX_SEARCH_BYTES = 50 * 1024 * 1024  # 50 MB per text search
 MAX_TREE_DEPTH = 5
 
 server = MCPServer(
     name="vscode-mcp-bridge",
-    version="0.5.0",
+    version="0.6.0",
     instructions=(
         "Development workspace bridge. "
         "All paths must remain inside Documents/Coding. "
@@ -476,6 +477,7 @@ def search_files(
 
     Searches all projects by default. Optionally restrict to one project.
     Generated directories, symbolic links and sensitive files are skipped.
+    Scanning is capped at 10,000 files per request.
     """
 
     query = query.strip()
@@ -492,6 +494,10 @@ def search_files(
 
     for project_name, project_root in get_project_roots(project):
         for file_path in iter_project_files(project_root):
+            if scanned_files >= MAX_SEARCH_FILES:
+                truncated = True
+                break
+
             scanned_files += 1
 
             if needle not in file_path.name.casefold():
@@ -502,15 +508,15 @@ def search_files(
             except OSError:
                 continue
 
+            if len(results) >= max_results:
+                truncated = True
+                break
+
             results.append({
                 "project": project_name,
                 "path": str(file_path.relative_to(project_root)),
                 "size_bytes": size,
             })
-
-            if len(results) >= max_results:
-                truncated = True
-                break
 
         if truncated:
             break
@@ -520,6 +526,7 @@ def search_files(
         "results": results,
         "result_count": len(results),
         "scanned_files": scanned_files,
+        "scan_limit": MAX_SEARCH_FILES,
         "truncated": truncated,
     }
 
@@ -533,8 +540,9 @@ def search_text(
 ) -> dict:
     """Search text inside UTF-8 files and return matching line numbers.
 
-    Files larger than 1 MB are skipped. The total file data inspected is
-    limited to 50 MB per search. Results contain short matching snippets.
+    Files larger than 1 MB are skipped. Each search inspects at most 10,000
+    files; text search also has a 50 MB read budget. Results contain short
+    matching snippets.
     """
 
     query = query.strip()
@@ -555,6 +563,12 @@ def search_text(
 
     for project_name, project_root in get_project_roots(project):
         for file_path in iter_project_files(project_root):
+            if scanned_files >= MAX_SEARCH_FILES:
+                truncated = True
+                break
+
+            scanned_files += 1
+
             try:
                 size = file_path.stat().st_size
             except OSError:
@@ -569,7 +583,6 @@ def search_text(
                 break
 
             scanned_bytes += size
-            scanned_files += 1
 
             try:
                 content = file_path.read_text(encoding="utf-8-sig")
@@ -583,6 +596,10 @@ def search_text(
                 if needle not in haystack:
                     continue
 
+                if len(results) >= max_results:
+                    truncated = True
+                    break
+
                 snippet = line.strip()
 
                 if len(snippet) > 300:
@@ -594,10 +611,6 @@ def search_text(
                     "line": line_number,
                     "snippet": snippet,
                 })
-
-                if len(results) >= max_results:
-                    truncated = True
-                    break
 
             if truncated:
                 break
@@ -612,6 +625,7 @@ def search_text(
         "result_count": len(results),
         "scanned_files": scanned_files,
         "scanned_bytes": scanned_bytes,
+        "scan_limit": MAX_SEARCH_FILES,
         "skipped_large_files": skipped_large_files,
         "skipped_non_text_files": skipped_non_text_files,
         "truncated": truncated,

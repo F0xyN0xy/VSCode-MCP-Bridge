@@ -385,10 +385,13 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             )
 
         # URL rewrite rules can silently redirect an apparently safe remote.
-        rewrite_rules = run_git(
-            root, ["config", "--local", "--get-regexp", r"^url\\..*\\.insteadof$"]
-        )
-        if rewrite_rules["stdout"].strip():
+        local_config = run_git(
+            root, ["config", "--local", "--list"]
+        )["stdout"]
+        if any(
+            line.casefold().startswith("url.") and ".insteadof=" in line.casefold()
+            for line in local_config.splitlines()
+        ):
             raise ToolError(
                 "Push is blocked because repository-local Git URL rewrite rules are configured."
             )

@@ -64,7 +64,60 @@ async def main():
 
         assert not missing_tools, f"Missing tools: {missing_tools}"
 
+
         print(f"\nAll {len(expected_tools)} expected tools discovered!")
+
+        # 2. Exercise every read-only Git tool against this repository.
+        print("\nTesting read-only Git tools...")
+
+        git_checks = [
+            ("git_status", {"project": "VSCode-MCP-Bridge"}),
+            ("git_diff", {"project": "VSCode-MCP-Bridge"}),
+            ("git_log", {"project": "VSCode-MCP-Bridge", "max_count": 1}),
+            ("git_branch", {"project": "VSCode-MCP-Bridge"}),
+            ("git_show", {"project": "VSCode-MCP-Bridge", "commit": "HEAD"}),
+        ]
+
+        for tool_name, arguments in git_checks:
+            result = await client.call_tool(tool_name, arguments)
+            assert not result.is_error, (
+                f"{tool_name} failed: {result.content}"
+            )
+
+        print("All five Git tools completed successfully!")
+
+        # 3. Invalid Git inputs must return intentional, descriptive errors.
+        print("\nTesting Git input validation...")
+
+        invalid_git_checks = [
+            (
+                "git_status",
+                {"project": ".."},
+                "Invalid project name.",
+            ),
+            (
+                "git_diff",
+                {"project": "VSCode-MCP-Bridge", "path": ".."},
+                "Parent-directory traversal is not permitted.",
+            ),
+            (
+                "git_show",
+                {"project": "VSCode-MCP-Bridge", "commit": "--all"},
+                "Invalid commit reference.",
+            ),
+        ]
+
+        for tool_name, arguments, expected_message in invalid_git_checks:
+            result = await client.call_tool(tool_name, arguments)
+            result_text = str(result.content)
+            assert result.is_error, (
+                f"{tool_name} unexpectedly accepted invalid input: {result}"
+            )
+            assert expected_message in result_text, (
+                f"{tool_name} returned an unexpected error: {result_text}"
+            )
+
+        print("All three invalid Git inputs were safely rejected with clear errors!")
 
         # 2. List coding projects
         print("\nTesting list_projects...")

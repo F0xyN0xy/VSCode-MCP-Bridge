@@ -58,6 +58,9 @@ async def main():
             "git_log",
             "git_branch",
             "git_show",
+            "git_add",
+            "git_commit",
+            "git_push",
         }
 
         missing_tools = expected_tools - tool_names
@@ -84,7 +87,21 @@ async def main():
                 f"{tool_name} failed: {result.content}"
             )
 
-        print("All five Git tools completed successfully!")
+        print("All five read-only Git tools completed successfully!")
+
+        # Validate write-tool rejection paths without changing the repository.
+        print("\nTesting Git write-tool validation...")
+        invalid_add = await client.call_tool(
+            "git_add",
+            {"project": "VSCode-MCP-Bridge", "paths": [".."]},
+        )
+        assert invalid_add.is_error, "git_add accepted a traversal path."
+        invalid_commit = await client.call_tool(
+            "git_commit",
+            {"project": "VSCode-MCP-Bridge", "message": "   "},
+        )
+        assert invalid_commit.is_error, "git_commit accepted an empty message."
+        print("Git write-tool validation passed!")
 
         # 3. Invalid Git inputs must return intentional, descriptive errors.
         print("\nTesting Git input validation...")

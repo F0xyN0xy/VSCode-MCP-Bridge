@@ -4,7 +4,7 @@ A local Model Context Protocol (MCP) server for inspecting and editing projects 
 
 ## Current status
 
-The workspace server is version **0.4.0**. This branch adds an allowlist of read-only Git inspection tools and descriptive, sanitized errors for expected Git-tool failures.
+The workspace server is version **0.5.0**. This version adds restricted Git write tools alongside read-only inspection tools.
 
 ### Workspace tools
 
@@ -14,15 +14,18 @@ The workspace server is version **0.4.0**. This branch adds an allowlist of read
 - Search filenames and file contents.
 - Inspect project trees and file metadata.
 
-### Read-only Git tools
+### Git tools
 
 - `git_status` — current branch and working-tree status.
 - `git_diff` — staged or unstaged diff, optionally scoped to a file.
 - `git_log` — recent commit summaries.
 - `git_branch` — local branches and current branch.
 - `git_show` — commit details and patch, optionally scoped to a file.
+- `git_add` — stage explicitly named existing files (up to 50).
+- `git_commit` — commit staged changes with a supplied single-line message; local Git hooks are skipped to prevent repository hooks from executing code through the bridge.
+- `git_push` — push the current branch to `origin` without force-pushing.
 
-Git access is implemented as a fixed allowlist of Git subcommands. There is no arbitrary command or shell execution tool.
+Git access is implemented as a fixed allowlist of Git subcommands. There is no arbitrary command or shell execution tool. Explicit write tools are available for staging named files, committing staged changes, and pushing the current branch to the fixed `origin` remote. They never force-push.
 
 ## Requirements
 
@@ -52,7 +55,7 @@ The server uses STDIO transport and is intended to be launched by an MCP-compati
 python test_server.py
 ```
 
-The integration test creates a temporary test directory inside this repository and removes it after a successful run. It also checks that the five read-only Git tools are registered.
+The integration test creates a temporary test directory inside this repository and removes it after a successful run. It also checks Git tool discovery and rejects invalid Git write-tool inputs without changing repository state.
 
 ## Workspace scope and safety
 
@@ -62,7 +65,10 @@ The integration test creates a temporary test directory inside this repository a
 - File reads and writes are limited to 1 MB.
 - Text search has a 50 MB scan budget.
 - Writes to existing files require explicit `overwrite=True`.
-- Git commands are limited to status, diff, log, branch listing, and show.
+- Git commands are limited to status, diff, log, branch listing, show, explicit file staging, committing staged changes, and pushing the current branch to `origin`.
+- Staging accepts only explicitly named existing files (maximum 50 per call); bulk staging and credential-sensitive files are blocked.
+- Commit operates only on already staged changes, requires a single-line message, and skips local Git hooks.
+- Push always targets `origin` and never uses force. Git credentials must be configured locally.
 - Git output is capped and commands have a timeout.
 - Expected Git-tool validation and command failures return descriptive MCP tool errors. Raw Git stderr is not returned because it can contain local paths or repository-controlled text.
 

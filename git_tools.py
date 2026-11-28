@@ -1,4 +1,4 @@
-"""Read-only Git inspection tools for the VS Code MCP Bridge."""
+"""Restricted Git inspection and explicitly requested write tools for the VS Code MCP Bridge."""
 
 import os
 import re
@@ -19,7 +19,7 @@ class GitCommandFailed(Exception):
 
 
 def register_git_tools(server, get_project: Callable, resolve_inside: Callable) -> None:
-    """Register a small allowlist of read-only Git commands."""
+    """Register allowlisted Git inspection and explicit write operations."""
 
     def resolve_project(project: str) -> Path:
         try:
@@ -270,3 +270,79 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             "show": result["stdout"],
             "truncated": result["truncated"],
         }
+
+
+    @server.tool()
+    def git_add(project: str, paths: list[str]) -> dict:
+        """Stage explicitly named existing files; directories and bulk staging are not accepted."""
+
+        if not paths or len(paths) > 50:
+            raise ToolError("Provide between 1 and 50 explicit file paths.")
+        root = repository_root(project)
+        validated = []
+        for path in paths:
+            relative = validate_path(root, path)
+            if relative is None:
+                raise ToolError("A file path is required; bulk staging is not supported.")
+            target = root / relative
+            if not target.is_file():
+                raise ToolError("Only individual existing files can be staged.")
+            if target.name.lower() in {".env", ".npmrc", ".pypirc", "credentials.json", "secrets.json"} or target.name.lower().startswith(".env.") or target.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".keystore"}:
+                raise ToolError("Staging credential-sensitive files is blocked.")
+            if relative == ".git" or relative.startswith(".git/"):
+                raise ToolError("Git metadata cannot be staged.")
+            if relative in validated:
+                continue
+            validated.append(relative)
+
+        result = run_git_or_error(
+            root, ["add", "--", *validated],
+            "Git could not stage the selected files.",
+        )
+        return {"project": project, "staged_paths": validated, "status": "staged"}
+
+    @server.tool()
+    def git_commit(project: str, message: str) -> dict:
+        """Commit the currently staged changes using the supplied message."""
+
+        if not isinstance(message, str) or not message.strip() or len(message) > 200:
+            raise ToolError("Commit message must contain 1 to 200 characters.")
+        if "\n" in message or "\r" in message or message.startswith("-"):
+            raise ToolError("Commit message must be a single line and cannot start with '-'.")
+        root = repository_root(project)
+        staged = run_git_or_error(
+            root, ["diff", "--cached", "--name-only"],
+            "Git could not inspect staged changes.",
+        )["stdout"].strip()
+        if not staged:
+            raise ToolError("There are no staged changes to commit.")
+        run_git_or_error(
+            root, ["-c", "core.hooksPath=NUL", "commit", "-m", message],
+            "Git could not create the commit. Check local Git author identity and hooks.",
+        )
+        commit = run_git_or_error(
+            root, ["rev-parse", "--short", "HEAD"],
+            "Commit was created, but Git could not read its identifier.",
+        )["stdout"].strip()
+        return {"project": project, "commit": commit, "message": message}
+
+    @server.tool()
+    def git_push(project: str) -> dict:
+        """Push the current branch to the fixed origin remote; never force-push."""
+
+        root = repository_root(project)
+        branch = run_git_or_error(
+            root, ["branch", "--show-current"],
+            "Git could not determine the current branch.",
+        )["stdout"].strip()
+        if not branch:
+            raise ToolError("Cannot push from a detached HEAD.")
+        run_git_or_error(
+            root, ["remote", "get-url", "origin"],
+            "The repository has no origin remote configured.",
+        )
+        run_git_or_error(
+            root, ["push", "--porcelain", "origin", "HEAD"],
+            "Push failed. Check network access, remote permissions, and Git credentials.",
+        )
+        return {"project": project, "remote": "origin", "branch": branch, "status": "pushed"}

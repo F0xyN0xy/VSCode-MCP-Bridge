@@ -37,7 +37,7 @@ MAX_TREE_DEPTH = 5
 
 server = MCPServer(
     name="vscode-mcp-bridge",
-    version="0.6.0",
+    version="0.7.0",
     instructions=(
         "Development workspace bridge. "
         "All paths must remain inside Documents/Coding. "

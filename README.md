@@ -4,7 +4,7 @@ A local Model Context Protocol (MCP) server for inspecting and editing projects 
 
 ## Current status
 
-The initial workspace server is version **0.3.0**. This branch adds an initial allowlist of read-only Git inspection tools.
+The workspace server is version **0.4.0**. This branch adds an allowlist of read-only Git inspection tools and descriptive, sanitized errors for expected Git-tool failures.
 
 ### Workspace tools
 
@@ -64,6 +64,7 @@ The integration test creates a temporary test directory inside this repository a
 - Writes to existing files require explicit `overwrite=True`.
 - Git commands are limited to status, diff, log, branch listing, and show.
 - Git output is capped and commands have a timeout.
+- Expected Git-tool validation and command failures return descriptive MCP tool errors. Raw Git stderr is not returned because it can contain local paths or repository-controlled text.
 
 This is a local development tool. Do not expose it to an untrusted network without a separate security review and appropriate authentication and authorization.
 

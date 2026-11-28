@@ -36,7 +36,7 @@ MAX_TREE_DEPTH = 5
 
 server = MCPServer(
     name="vscode-mcp-bridge",
-    version="0.3.0",
+    version="0.4.0",
     instructions=(
         "Development workspace bridge. "
         "All paths must remain inside Documents/Coding. "
@@ -733,6 +733,11 @@ def get_file_info(project: str, path: str) -> dict:
         ).astimezone().isoformat(),
         "is_empty": stat.st_size == 0,
     }
+
+
+from git_tools import register_git_tools
+
+register_git_tools(server, get_project, resolve_inside)
 
 
 if __name__ == "__main__":

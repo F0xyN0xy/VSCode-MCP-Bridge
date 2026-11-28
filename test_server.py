@@ -1,0 +1,307 @@
+"""Integration tests for the VS Code MCP Bridge."""
+
+import asyncio
+import shutil
+import sys
+import uuid
+from pathlib import Path
+
+from mcp import Client, StdioServerParameters
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+SERVER_FILE = PROJECT_DIR / "server.py"
+
+TEST_CONTENT = (
+    "Hello from the VS Code MCP Bridge!\n"
+    "Unique search marker: MCP_BRIDGE_INTEGRATION_TEST"
+)
+
+
+async def main():
+    parameters = StdioServerParameters(
+        command=sys.executable,
+        args=[str(SERVER_FILE)],
+        cwd=str(PROJECT_DIR),
+    )
+
+    test_directory = f"mcp-test-{uuid.uuid4().hex[:8]}"
+    test_file = f"{test_directory}/hello.txt"
+
+    print("Connecting to MCP server over STDIO...")
+
+    async with Client(parameters) as client:
+        print("\nConnected successfully!")
+
+        # 1. Discover registered tools
+        print("\nDiscovering tools...")
+
+        tools = await client.list_tools()
+
+        for tool in tools.tools:
+            print(f"- {tool.name}: {tool.description}")
+
+        tool_names = {tool.name for tool in tools.tools}
+
+        expected_tools = {
+            "list_projects",
+            "list_files",
+            "read_file",
+            "create_directory",
+            "write_file",
+            "search_files",
+            "search_text",
+            "get_project_tree",
+            "get_file_info",
+        }
+
+        missing_tools = expected_tools - tool_names
+
+        assert not missing_tools, f"Missing tools: {missing_tools}"
+
+        print(f"\nAll {len(expected_tools)} expected tools discovered!")
+
+        # 2. List coding projects
+        print("\nTesting list_projects...")
+
+        projects = await client.call_tool("list_projects", {})
+
+        assert not projects.is_error, projects.content
+        print(projects.structured_content or projects.content)
+
+        # 3. Inspect this bridge project
+        print("\nTesting list_files...")
+
+        files = await client.call_tool(
+            "list_files",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "subpath": ".",
+                "max_depth": 2,
+            },
+        )
+
+        assert not files.is_error, files.content
+        print(files.structured_content or files.content)
+
+        # 4. Read the server source
+        print("\nTesting read_file...")
+
+        source = await client.call_tool(
+            "read_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": "server.py",
+            },
+        )
+
+        assert not source.is_error, source.content
+        print("Successfully read server.py!")
+
+        # 5. Create a test directory
+        print("\nTesting create_directory...")
+
+        directory = await client.call_tool(
+            "create_directory",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_directory,
+            },
+        )
+
+        assert not directory.is_error, directory.content
+        print(directory.content)
+
+        # 6. Create a test file
+        print("\nTesting write_file...")
+
+        created = await client.call_tool(
+            "write_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_file,
+                "content": TEST_CONTENT,
+            },
+        )
+
+        assert not created.is_error, created.content
+        print(created.content)
+
+        # 7. Read and verify the newly created file
+        print("\nTesting read_file with the new file...")
+
+        verification = await client.call_tool(
+            "read_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_file,
+            },
+        )
+
+        assert not verification.is_error, verification.content
+
+        result_text = str(
+            verification.structured_content or verification.content
+        )
+
+        assert "MCP_BRIDGE_INTEGRATION_TEST" in result_text
+        print("Written content verified!")
+
+        # 8. Test filename search
+        print("\nTesting search_files...")
+
+        filename_results = await client.call_tool(
+            "search_files",
+            {
+                "query": "hello.txt",
+                "project": "VSCode-MCP-Bridge",
+                "max_results": 20,
+            },
+        )
+
+        assert not filename_results.is_error, filename_results.content
+
+        filename_text = str(
+            filename_results.structured_content
+            or filename_results.content
+        )
+
+        assert "hello.txt" in filename_text
+        assert test_directory in filename_text
+
+        print("Filename search found the test file!")
+
+        # 9. Test text search
+        print("\nTesting search_text...")
+
+        text_results = await client.call_tool(
+            "search_text",
+            {
+                "query": "MCP_BRIDGE_INTEGRATION_TEST",
+                "project": "VSCode-MCP-Bridge",
+                "case_sensitive": True,
+                "max_results": 20,
+            },
+        )
+
+        assert not text_results.is_error, text_results.content
+
+        text_result = str(
+            text_results.structured_content or text_results.content
+        )
+
+        assert "MCP_BRIDGE_INTEGRATION_TEST" in text_result
+        assert "hello.txt" in text_result
+        assert "line" in text_result
+
+        print("Text search found the marker and its line number!")
+
+        # 10. Test project tree
+        print("\nTesting get_project_tree...")
+
+        tree = await client.call_tool(
+            "get_project_tree",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "subpath": ".",
+                "max_depth": 2,
+            },
+        )
+
+        assert not tree.is_error, tree.content
+
+        tree_text = str(
+            tree.structured_content or tree.content
+        )
+
+        assert test_directory in tree_text
+        assert "hello.txt" in tree_text
+
+        print("Project tree contains the test directory and file!")
+
+        # 11. Test file metadata
+        print("\nTesting get_file_info...")
+
+        info = await client.call_tool(
+            "get_file_info",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_file,
+            },
+        )
+
+        assert not info.is_error, info.content
+
+        info_text = str(
+            info.structured_content or info.content
+        )
+
+        assert "hello.txt" in info_text
+        assert "size_bytes" in info_text
+        assert "modified" in info_text
+
+        print("File metadata verified!")
+
+        # 12. Verify overwrite protection
+        print("\nTesting overwrite protection...")
+
+        protected = await client.call_tool(
+            "write_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_file,
+                "content": "This should not overwrite the original.",
+            },
+        )
+
+        assert protected.is_error, (
+            "Overwrite protection failed: existing file was overwritten."
+        )
+
+        print("Overwrite protection passed!")
+
+        # 13. Verify explicit overwrite permission
+        print("\nTesting explicit overwrite...")
+
+        updated = await client.call_tool(
+            "write_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_file,
+                "content": "Updated successfully!",
+                "overwrite": True,
+            },
+        )
+
+        assert not updated.is_error, updated.content
+        print("Explicit overwrite passed!")
+
+        # 14. Verify the updated content
+        print("\nVerifying updated content...")
+
+        final_read = await client.call_tool(
+            "read_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": test_file,
+            },
+        )
+
+        assert not final_read.is_error, final_read.content
+
+        final_text = str(
+            final_read.structured_content or final_read.content
+        )
+
+        assert "Updated successfully!" in final_text
+        print("Updated content verified!")
+
+    # Remove the temporary test directory.
+    shutil.rmtree(PROJECT_DIR / test_directory, ignore_errors=True)
+
+    print("\nAll MCP integration tests passed!")
+    print("Temporary test directory cleaned up.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

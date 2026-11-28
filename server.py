@@ -12,8 +12,11 @@ from mcp.server.mcpserver import MCPServer
 # Configuration
 # ---------------------------------------------------------------------------
 
-WORKSPACE_ROOT = (
-    Path.home() / "Documents" / "Coding"
+WORKSPACE_ROOT = Path(
+    os.environ.get(
+        "MCP_WORKSPACE_ROOT",
+        str(Path.home() / "Documents" / "Coding"),
+    )
 ).resolve(strict=True)
 
 IGNORED_DIRS = {

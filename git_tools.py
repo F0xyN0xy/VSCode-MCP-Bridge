@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Callable
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -11,6 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 MAX_GIT_OUTPUT = 120_000
 GIT_TIMEOUT_SECONDS = 15
+PROTECTED_BRANCHES = {"main", "master"}
 SAFE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 
 
@@ -29,15 +31,9 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         except FileNotFoundError as exc:
             raise ToolError("The selected project does not exist.") from exc
 
-    def run_git(
-        root: Path,
-        args: list[str],
-        *,
-        allow_user_credentials: bool = False,
-    ) -> dict:
-        # Keep Git's environment deliberately small. Read-only operations do
-        # not load user/system Git configuration. Push may opt into the user's
-        # global credential.helper so Git Credential Manager can authenticate.
+    def run_git(root: Path, args: list[str]) -> dict:
+        # Keep Git's environment deliberately small and disable system/global
+        # configuration. Push supplies its required credential helper explicitly.
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", ""),
@@ -50,8 +46,9 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             "GIT_CONFIG_NOSYSTEM": "1",
         }
 
-        if not allow_user_credentials:
-            env["GIT_CONFIG_GLOBAL"] = "NUL"
+        # Never load global Git configuration. The push operation explicitly
+        # supplies the one credential helper it needs on Windows.
+        env["GIT_CONFIG_GLOBAL"] = "NUL"
 
         try:
             completed = subprocess.run(
@@ -357,22 +354,63 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         )["stdout"].strip()
         if not branch:
             raise ToolError("Cannot push from a detached HEAD.")
-        run_git_or_error(
-            root, ["remote", "get-url", "origin"],
-            "The repository has no origin remote configured.",
-        )
+        if branch.casefold() in PROTECTED_BRANCHES:
+            raise ToolError(
+                f"Direct pushes to protected branch '{branch}' are blocked. "
+                "Create and push a feature branch instead."
+            )
+
+        push_url = run_git_or_error(
+            root, ["remote", "get-url", "--push", "origin"],
+            "The repository has no origin push URL configured.",
+        )["stdout"].strip()
+        try:
+            parsed_url = urlsplit(push_url)
+            port = parsed_url.port
+        except ValueError as exc:
+            raise ToolError("The origin push URL is malformed.") from exc
+
+        path_parts = [part for part in parsed_url.path.split("/") if part]
+        if (
+            parsed_url.scheme != "https"
+            or parsed_url.hostname != "github.com"
+            or parsed_url.username is not None
+            or parsed_url.password is not None
+            or port not in (None, 443)
+            or parsed_url.query
+            or parsed_url.fragment
+            or len(path_parts) != 2
+            or any(part in {".", ".."} or "%" in part for part in path_parts)
+        ):
+            raise ToolError(
+                "Push is restricted to credential-free HTTPS GitHub repository URLs."
+            )
+
+        # URL rewrite rules can silently redirect an apparently safe remote.
+        local_config = run_git(
+            root, ["config", "--local", "--list"]
+        )["stdout"]
+        if any(
+            line.casefold().startswith("url.") and ".insteadof=" in line.casefold()
+            for line in local_config.splitlines()
+        ):
+            raise ToolError(
+                "Push is blocked because repository-local Git URL rewrite rules are configured."
+            )
+
         try:
             run_git(
                 root,
                 [
-                    # Git for Windows configures Credential Manager in the
-                    # system config. Keep that config disabled globally, but
-                    # explicitly enable only this credential helper for push.
+                    # Restrict Git transport to HTTPS and reset any repository-local
+                    # credential helper before enabling Git Credential Manager.
+                    "-c", "protocol.allow=never",
+                    "-c", "protocol.https.allow=always",
+                    "-c", "credential.helper=",
                     "-c", "credential.helper=manager",
                     "-c", "core.hooksPath=NUL",
                     "push", "--porcelain", "origin", "HEAD",
                 ],
-                allow_user_credentials=True,
             )
         except GitCommandFailed as exc:
             raise ToolError(

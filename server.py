@@ -12,8 +12,11 @@ from mcp.server.mcpserver import MCPServer
 # Configuration
 # ---------------------------------------------------------------------------
 
-WORKSPACE_ROOT = (
-    Path.home() / "Documents" / "Coding"
+WORKSPACE_ROOT = Path(
+    os.environ.get(
+        "MCP_WORKSPACE_ROOT",
+        str(Path.home() / "Documents" / "Coding"),
+    )
 ).resolve(strict=True)
 
 IGNORED_DIRS = {
@@ -37,7 +40,7 @@ MAX_TREE_DEPTH = 5
 
 server = MCPServer(
     name="vscode-mcp-bridge",
-    version="0.6.0",
+    version="0.7.0",
     instructions=(
         "Development workspace bridge. "
         "All paths must remain inside Documents/Coding. "
@@ -62,7 +65,11 @@ def get_project(project: str) -> Path:
     if Path(project).name != project or "/" in project or "\\" in project:
         raise ValueError("Provide a project folder name, not a path.")
 
-    candidate = (WORKSPACE_ROOT / project).resolve(strict=True)
+    raw_candidate = WORKSPACE_ROOT / project
+    if raw_candidate.is_symlink():
+        raise ValueError("Project directories cannot be symbolic links.")
+
+    candidate = raw_candidate.resolve(strict=True)
 
     if not candidate.is_relative_to(WORKSPACE_ROOT):
         raise ValueError("Project is outside the permitted workspace.")
@@ -212,6 +219,7 @@ def resolve_write_target(base: Path, relative_path: str) -> Path:
 
 def iter_project_files(
     project_root: Path,
+    on_error=None,
 ):
     """Yield regular, permitted files without following symbolic links."""
 
@@ -219,6 +227,7 @@ def iter_project_files(
         project_root,
         topdown=True,
         followlinks=False,
+        onerror=on_error,
     ):
         current_path = Path(current)
 
@@ -280,11 +289,17 @@ def list_files(
 
     entries = []
     truncated = False
+    skipped_directories = 0
+
+    def on_walk_error(_error):
+        nonlocal skipped_directories
+        skipped_directories += 1
 
     for current, dirs, files in os.walk(
         base,
         topdown=True,
         followlinks=False,
+        onerror=on_walk_error,
     ):
         current_path = Path(current)
         depth = len(current_path.relative_to(base).parts)
@@ -343,6 +358,7 @@ def list_files(
         "directory": str(base.relative_to(project_root)),
         "entries": entries,
         "truncated": truncated,
+        "skipped_directories": skipped_directories,
     }
 
 
@@ -359,15 +375,23 @@ def read_file(project: str, path: str) -> dict[str, str | int]:
     if is_sensitive_file(target):
         raise ValueError("Reading this credential-sensitive file is blocked.")
 
-    size = target.stat().st_size
+    # Read at most one byte beyond the limit so a file that grows after
+    # validation cannot cause an unbounded read.
+    try:
+        with target.open("rb") as file:
+            raw_content = file.read(MAX_FILE_SIZE + 1)
+    except OSError as exc:
+        raise ValueError("The requested file could not be read.") from exc
 
-    if size > MAX_FILE_SIZE:
+    if len(raw_content) > MAX_FILE_SIZE:
         raise ValueError("File exceeds the 1 MB read limit.")
 
     try:
-        content = target.read_text(encoding="utf-8-sig")
+        content = raw_content.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ValueError("File is not valid UTF-8 text.") from exc
+
+    size = len(raw_content)
 
     return {
         "project": project,
@@ -490,10 +514,15 @@ def search_files(
     needle = query.casefold()
     results = []
     scanned_files = 0
+    skipped_directories = 0
     truncated = False
 
+    def on_walk_error(_error):
+        nonlocal skipped_directories
+        skipped_directories += 1
+
     for project_name, project_root in get_project_roots(project):
-        for file_path in iter_project_files(project_root):
+        for file_path in iter_project_files(project_root, on_error=on_walk_error):
             if scanned_files >= MAX_SEARCH_FILES:
                 truncated = True
                 break
@@ -527,6 +556,7 @@ def search_files(
         "result_count": len(results),
         "scanned_files": scanned_files,
         "scan_limit": MAX_SEARCH_FILES,
+        "skipped_directories": skipped_directories,
         "truncated": truncated,
     }
 
@@ -559,10 +589,15 @@ def search_text(
     scanned_bytes = 0
     skipped_large_files = 0
     skipped_non_text_files = 0
+    skipped_directories = 0
     truncated = False
 
+    def on_walk_error(_error):
+        nonlocal skipped_directories
+        skipped_directories += 1
+
     for project_name, project_root in get_project_roots(project):
-        for file_path in iter_project_files(project_root):
+        for file_path in iter_project_files(project_root, on_error=on_walk_error):
             if scanned_files >= MAX_SEARCH_FILES:
                 truncated = True
                 break
@@ -578,15 +613,32 @@ def search_text(
                 skipped_large_files += 1
                 continue
 
-            if scanned_bytes + size > MAX_SEARCH_BYTES:
+            remaining_budget = MAX_SEARCH_BYTES - scanned_bytes
+            if remaining_budget <= 0:
                 truncated = True
                 break
 
-            scanned_bytes += size
+            try:
+                # Bound the actual read, not only the earlier stat() result.
+                with file_path.open("rb") as file:
+                    raw_content = file.read(min(MAX_FILE_SIZE, remaining_budget) + 1)
+            except OSError:
+                skipped_non_text_files += 1
+                continue
+
+            if len(raw_content) > MAX_FILE_SIZE:
+                skipped_large_files += 1
+                continue
+
+            if len(raw_content) > remaining_budget:
+                truncated = True
+                break
+
+            scanned_bytes += len(raw_content)
 
             try:
-                content = file_path.read_text(encoding="utf-8-sig")
-            except (UnicodeDecodeError, OSError):
+                content = raw_content.decode("utf-8-sig")
+            except UnicodeDecodeError:
                 skipped_non_text_files += 1
                 continue
 
@@ -628,6 +680,7 @@ def search_text(
         "scan_limit": MAX_SEARCH_FILES,
         "skipped_large_files": skipped_large_files,
         "skipped_non_text_files": skipped_non_text_files,
+        "skipped_directories": skipped_directories,
         "truncated": truncated,
     }
 

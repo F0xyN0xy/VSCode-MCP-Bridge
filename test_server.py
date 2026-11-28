@@ -1,6 +1,7 @@
 """Integration tests for the VS Code MCP Bridge."""
 
 import asyncio
+import os
 import shutil
 import sys
 import uuid
@@ -23,6 +24,7 @@ async def main():
         command=sys.executable,
         args=[str(SERVER_FILE)],
         cwd=str(PROJECT_DIR),
+        env=os.environ.copy(),
     )
 
     test_directory = f"mcp-test-{uuid.uuid4().hex[:8]}"

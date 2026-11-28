@@ -1,5 +1,6 @@
 """Integration tests for the VS Code MCP Bridge."""
 
+import atexit
 import asyncio
 import os
 import shutil
@@ -29,6 +30,9 @@ async def main():
 
     test_directory = f"mcp-test-{uuid.uuid4().hex[:8]}"
     test_file = f"{test_directory}/hello.txt"
+    atexit.register(
+        shutil.rmtree, PROJECT_DIR / test_directory, ignore_errors=True
+    )
 
     print("Connecting to MCP server over STDIO...")
 
@@ -418,8 +422,6 @@ async def main():
         assert "Updated successfully!" in final_text
         print("Updated content verified!")
 
-    # Remove the temporary test directory.
-    shutil.rmtree(PROJECT_DIR / test_directory, ignore_errors=True)
 
     print("\nAll MCP integration tests passed!")
     print("Temporary test directory cleaned up.")

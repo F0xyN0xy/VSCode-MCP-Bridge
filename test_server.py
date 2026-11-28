@@ -202,6 +202,16 @@ async def main():
         assert not created.is_error, created.content
         print(created.content)
 
+        # Add controlled fixtures for search-limit and file-safety checks.
+        fixture_root = PROJECT_DIR / test_directory
+        (fixture_root / "hello-second.txt").write_text(
+            "A second filename-search match.\n", encoding="utf-8"
+        )
+        (fixture_root / ".env").write_text(
+            "TEST_SECRET=must-not-be-readable\n", encoding="utf-8"
+        )
+        (fixture_root / "oversized.txt").write_bytes(b"x" * (1024 * 1024 + 1))
+
         # 7. Read and verify the newly created file
         print("\nTesting read_file with the new file...")
 
@@ -246,7 +256,42 @@ async def main():
 
         print("Filename search found the test file!")
 
-        # 9. Test text search
+        limited_filename_results = await client.call_tool(
+            "search_files",
+            {
+                "query": "hello",
+                "project": "VSCode-MCP-Bridge",
+                "max_results": 1,
+            },
+        )
+        assert not limited_filename_results.is_error, limited_filename_results.content
+        limited_filename_data = (
+            limited_filename_results.structured_content
+            or limited_filename_results.content
+        )
+        limited_filename_text = str(limited_filename_data).lower()
+        assert '"truncated": true' in limited_filename_text, (
+            "Filename search did not report truncation when another match exists."
+        )
+
+        # 9. Verify traversal, sensitive-file, and oversized-file protections.
+        print("\nTesting file-access safety...")
+        unsafe_reads = [
+            ("../README.md", "traversal"),
+            (f"{test_directory}/.env", "sensitive file"),
+            (f"{test_directory}/oversized.txt", "oversized file"),
+        ]
+        for unsafe_path, description in unsafe_reads:
+            rejected = await client.call_tool(
+                "read_file",
+                {"project": "VSCode-MCP-Bridge", "path": unsafe_path},
+            )
+            assert rejected.is_error, (
+                f"read_file accepted an unsafe {description}: {unsafe_path}"
+            )
+        print("Traversal, sensitive-file, and oversized-file checks passed!")
+
+        # 10. Test text search
         print("\nTesting search_text...")
 
         text_results = await client.call_tool(

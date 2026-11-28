@@ -4,12 +4,12 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
-![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-informational)
+![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational)
 ![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 [![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
 
-A local Model Context Protocol (MCP) server for inspecting and editing projects inside a restricted Windows `Documents/Coding` workspace.
+A local Model Context Protocol (MCP) server and Windows desktop manager for inspecting and editing projects inside a restricted Windows `Documents/Coding` workspace.
 
 > **Project status:** Active development. The current implementation is designed for a single-user local Windows development environment. It is not intended to be exposed directly to untrusted networks.
 
@@ -19,6 +19,7 @@ A local Model Context Protocol (MCP) server for inspecting and editing projects 
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Run locally](#run-locally)
+- [Build the Windows manager](#build-the-windows-manager)
 - [Run integration tests](#run-integration-tests)
 - [Workspace scope and safety](#workspace-scope-and-safety)
 - [Security](#security)
@@ -35,6 +36,11 @@ A local Model Context Protocol (MCP) server for inspecting and editing projects 
 - Create directories and write files with overwrite protection.
 - Search filenames and file contents.
 - Inspect project trees and file metadata.
+- Read live VS Code Problems diagnostics (errors, warnings, information and hints) through the companion extension.
+
+### VS Code diagnostics
+
+The companion extension in `vscode-extension/` exports the Problems panel diagnostics for open workspace folders to `%APPDATA%\\VSCodeMCPBridge\\diagnostics`. The MCP tools `vscode_diagnostics` and `vscode_diagnostic_summary` expose the latest snapshot. Snapshots are checked against the selected project path and marked stale after 15 minutes. After its Marketplace release, install **VS Code MCP Bridge Diagnostics** (publisher `foxynoxy`) directly from the VS Code Extensions view. See [the extension guide](vscode-extension/README.md).
 
 ### Git tools
 
@@ -49,12 +55,24 @@ A local Model Context Protocol (MCP) server for inspecting and editing projects 
 
 Git access is implemented as a fixed allowlist of Git subcommands. There is no arbitrary command or shell execution tool. Explicit write tools are available for staging named files, committing staged changes, and pushing the current branch to the fixed `origin` remote. They never force-push.
 
+### Windows desktop manager
+
+- Save non-secret configuration under `%APPDATA%\VSCodeMCPBridge`.
+- Store the Runtime API key in Windows Credential Manager.
+- Run the tunnel-client in the background and stop it from the manager.
+- Show separate tunnel-process, control-plane, MCP-child, and remote-workspace diagnostic states.
+- Display a live, color-highlighted tunnel log tail in the manager and open the full log.
+- Minimize the manager to the Windows notification area.
+- Optionally launch the manager at sign-in for the current Windows user.
+
 ## Requirements
 
-- Windows (the CI workflow runs on Windows).
-- Python 3.12 or newer.
+- Windows 10/11 (the CI workflow runs on Windows).
+- Python 3.12 or newer for source-mode operation.
 - The MCP Python SDK 2.x.
 - Git available on `PATH`.
+- The official OpenAI `tunnel-client.exe` downloaded separately.
+- Pillow and pystray for notification-area support.
 
 ## Installation
 
@@ -72,18 +90,53 @@ python -m pip install -r requirements.txt
 
 If PowerShell blocks activation, use the Python executable inside `.venv` directly or follow your organization's approved PowerShell policy. Do not weaken machine-wide execution policy just for this project.
 
+Download the official tunnel-client from the release link shown in the manager. Keep the executable in a stable location and select it in the setup window.
+
+## Enable VS Code diagnostics
+
+For local development, open the `vscode-extension` folder in VS Code and press `F5` to test it in an Extension Development Host. For regular use, install **VS Code MCP Bridge Diagnostics** (publisher `foxynoxy`) from the VS Code Extensions view after its Marketplace release. The extension is a companion: the local MCP Bridge server and tunnel still need to be configured separately. See [vscode-extension/README.md](vscode-extension/README.md).
+
 ## Run locally
+
+Launch the desktop setup and manager:
+
+```powershell
+python -m bridge_manager
+```
+
+Alternatively, run the MCP server directly for development:
 
 ```powershell
 python server.py
 ```
 
-The server uses STDIO transport and is intended to be launched by an MCP-compatible client. Running `server.py` directly is useful for development; a production-style background launcher and installer are not yet included.
+In the manager, configure the tunnel ID, restricted Runtime API key, workspace, `server.py`, Python executable, and tunnel-client executable. Choose **Save & test** to validate the tunnel configuration, then **Start tunnel** to launch it. Use **Stop tunnel** to stop it. The API key is stored in Windows Credential Manager and is not written to the JSON configuration or generated YAML profile.
+
+Closing the manager window hides it in the notification area while the manager remains active. Use the tray menu to reopen it or exit. The optional sign-in setting creates a per-user Windows Run registry entry; it does not require administrator privileges.
+
+## Build the Windows manager
+
+The repository includes a PyInstaller one-folder build:
+
+```powershell
+.\build.ps1
+```
+
+The output is:
+
+```text
+dist\VSCodeMCPBridge\VSCodeMCPBridge.exe
+```
+
+The build script creates or reuses `.venv`, installs `build-requirements.txt`, and runs PyInstaller. Distribute the complete `dist\VSCodeMCPBridge` folder, not only the executable.
+
+**Packaging limitation:** this build packages the desktop manager and its UI dependencies. It does not yet bundle the MCP Python environment, the project server source, or the OpenAI tunnel-client executable. The manager therefore still needs those components installed or downloaded separately and selected in its setup window. The build is not yet a standalone installer.
 
 ## Run integration tests
 
 ```powershell
-python -m compileall -q server.py git_tools.py test_server.py test_git_write_tools.py
+python -m compileall -q server.py git_tools.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+python -m unittest discover -s tests -v
 python test_server.py
 python test_git_write_tools.py
 ```
@@ -120,6 +173,7 @@ Security is a core design concern, but these application-level checks are not a 
 - Use a dedicated, least-privilege Windows account and restrict filesystem permissions where practical.
 - Review proposed file changes and Git operations before allowing them to affect important projects.
 - The bridge intentionally has no arbitrary shell or command-execution tool.
+- The Runtime API key is held by the manager and tunnel-client process; the MCP launcher removes tunnel/API credential variables before starting the MCP server.
 
 ## Contributing
 
@@ -132,8 +186,10 @@ Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). The project aims to mainta
 ## Known limitations
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
+- The current PyInstaller output is a manager-only one-folder build; Python, the MCP server source/environment, and tunnel-client are separate prerequisites.
+- Tray support depends on pystray and Pillow and may be unavailable in unusual Windows desktop environments.
+- Startup registration is per-user and depends on the manager executable or source checkout remaining at the same path.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.
 - File reads use bounded binary reads to enforce configured byte limits even if a file grows after its initial metadata check. Search tools report inaccessible directories instead of silently treating every scan as complete.
 - Git push restrictions reduce accidental or repository-config-driven redirection, but this remains a local development tool and should not be exposed to untrusted users or networks.
 - Git diff path filtering currently requires the selected path to exist in the working tree; deleted-file path filtering is not supported yet.
-- A background manager, system-tray interface, and installer are not implemented yet.

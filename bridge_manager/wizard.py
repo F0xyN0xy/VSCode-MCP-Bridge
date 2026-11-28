@@ -1,0 +1,508 @@
+""""Windows setup wizard and live tunnel manager UI."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import tkinter as tk
+import webbrowser
+from pathlib import Path
+from typing import Callable
+from tkinter import filedialog, messagebox, ttk
+
+from bridge_manager.config import AppConfig, load_config, save_config
+from bridge_manager.credentials import has_runtime_key, store_runtime_key
+from bridge_manager.runtime import RuntimeManager
+from bridge_manager.startup import is_startup_enabled, set_startup_enabled
+from bridge_manager.tray import TrayController
+
+TUNNELS_URL = "https://platform.openai.com/settings/organization/tunnels"
+RUNTIME_KEYS_URL = "https://platform.openai.com/settings/organization/api-keys"
+TUNNEL_DOWNLOAD_URL = "https://github.com/openai/tunnel-client/releases/latest"
+
+
+class SetupWizard:
+    """Dark dashboard, setup form, live log and process diagnostics."""
+
+    BG = "#171A23"
+    PANEL = "#202633"
+    PANEL_ALT = "#252D3A"
+    TEXT = "#E0E5EF"
+    MUTED = "#A6B0C1"
+    ACCENT = "#8178D0"
+    BLUE = "#55B8F2"
+    GREEN = "#42C99A"
+    YELLOW = "#F0BD63"
+    RED = "#F07885"
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        root.title("VS Code MCP Bridge")
+        root.geometry("980x820")
+        root.minsize(820, 700)
+        root.configure(background=self.BG)
+        root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        self.project_root = Path(__file__).resolve().parents[1]
+        self.runtime: RuntimeManager | None = None
+        self.tray: TrayController | None = None
+        self._closing = False
+        self._doctor_running = False
+        self._start_pending = False
+        self._stop_pending = False
+        self._last_log_size = -1
+
+        self.tunnel_id = tk.StringVar()
+        self.runtime_key = tk.StringVar()
+        self.workspace_root = tk.StringVar(value=str(self._default_workspace_path()))
+        self.server_path = tk.StringVar(value=str(self.project_root / "server.py"))
+        self.python_path = tk.StringVar(value=self._default_python_path())
+        self.tunnel_client_path = tk.StringVar(
+            value=str(self.project_root / "tunnel-client" / "tunnel-client.exe")
+        )
+        self.profile_name = tk.StringVar(value="local-stdio")
+        self.start_with_windows = tk.BooleanVar(value=False)
+        self.status = tk.StringVar(value="Configure your tunnel, then start the connection.")
+        self.diag_vars = {
+            "process": tk.StringVar(value="Stopped"),
+            "control": tk.StringVar(value="Not checked"),
+            "mcp": tk.StringVar(value="Not verified"),
+            "workspace": tk.StringVar(value="Not verified"),
+        }
+        self._build_styles()
+        self._build()
+        self._load_existing()
+        self._schedule_status_refresh()
+
+    @staticmethod
+    def _default_workspace_path() -> Path:
+        candidates = (
+            Path.home() / "OneDrive" / "Dokumente" / "Coding",
+            Path.home() / "OneDrive" / "Documents" / "Coding",
+            Path.home() / "Dokumente" / "Coding",
+            Path.home() / "Documents" / "Coding",
+        )
+        return next((path for path in candidates if path.is_dir()), candidates[-1])
+
+    @staticmethod
+    def _default_python_path() -> str:
+        if getattr(sys, "frozen", False):
+            return shutil.which("python") or shutil.which("py") or ""
+        return sys.executable
+
+    def _build_styles(self) -> None:
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("TFrame", background=self.BG)
+        style.configure("Panel.TFrame", background=self.PANEL)
+        style.configure("Alt.TFrame", background=self.PANEL_ALT)
+        style.configure("TLabel", background=self.BG, foreground=self.TEXT, font=("Segoe UI", 10))
+        style.configure("Muted.TLabel", background=self.BG, foreground=self.MUTED)
+        style.configure("Title.TLabel", background=self.BG, foreground=self.TEXT, font=("Segoe UI", 23, "bold"))
+        style.configure("Subtitle.TLabel", background=self.BG, foreground=self.MUTED, font=("Segoe UI", 10))
+        style.configure("CardTitle.TLabel", background=self.PANEL, foreground=self.MUTED, font=("Segoe UI", 9, "bold"))
+        style.configure("CardValue.TLabel", background=self.PANEL, foreground=self.TEXT, font=("Segoe UI", 15, "bold"))
+        style.configure("TNotebook", background=self.BG, borderwidth=0)
+        style.configure("TNotebook.Tab", background=self.PANEL_ALT, foreground=self.MUTED, padding=(18, 9), font=("Segoe UI", 10, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", "#3A3850")], foreground=[("selected", self.TEXT)])
+        style.configure("TButton", background=self.PANEL_ALT, foreground=self.TEXT, padding=(12, 8), borderwidth=0, font=("Segoe UI", 9, "bold"))
+        style.map("TButton", background=[("active", "#394354"), ("disabled", self.PANEL)])
+        style.configure("Accent.TButton", background=self.ACCENT, foreground=self.TEXT)
+        style.map("Accent.TButton", background=[("active", "#7168BC")])
+        style.configure("TEntry", fieldbackground="#171D28", foreground=self.TEXT, insertcolor=self.TEXT, padding=7)
+        style.configure("TCheckbutton", background=self.PANEL, foreground=self.TEXT)
+        style.map("TCheckbutton", background=[("active", self.PANEL)])
+        style.configure("TLabelframe", background=self.PANEL, foreground=self.TEXT, bordercolor="#3A4353")
+        style.configure("TLabelframe.Label", background=self.PANEL, foreground=self.TEXT, font=("Segoe UI", 10, "bold"))
+
+    def _build(self) -> None:
+        outer = ttk.Frame(self.root, padding=22)
+        outer.pack(fill="both", expand=True)
+
+        header = ttk.Frame(outer)
+        header.pack(fill="x", pady=(0, 17))
+        title_area = ttk.Frame(header)
+        title_area.pack(side="left", fill="x", expand=True)
+        ttk.Label(title_area, text="VS CODE MCP BRIDGE", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(title_area, text="Local workspace connector  /  Windows manager", style="Subtitle.TLabel").pack(anchor="w", pady=(3, 0))
+        self.header_status = tk.Label(header, text="● OFFLINE", bg=self.BG, fg=self.MUTED, font=("Segoe UI", 10, "bold"))
+        self.header_status.pack(side="right", padx=(10, 0), pady=8)
+
+        self.tabs = ttk.Notebook(outer)
+        self.tabs.pack(fill="both", expand=True)
+        self.dashboard = ttk.Frame(self.tabs, padding=14)
+        self.setup_tab = ttk.Frame(self.tabs, padding=14)
+        self.tabs.add(self.dashboard, text="  Overview  ")
+        self.tabs.add(self.setup_tab, text="  Setup & credentials  ")
+        self._build_dashboard()
+        self._build_setup()
+
+        footer = ttk.Frame(outer)
+        footer.pack(fill="x", pady=(12, 0))
+        ttk.Label(footer, textvariable=self.status, style="Muted.TLabel", wraplength=680).pack(side="left", fill="x", expand=True)
+        ttk.Button(footer, text="Save configuration", command=self._save).pack(side="right")
+
+    def _build_dashboard(self) -> None:
+        intro = ttk.Frame(self.dashboard)
+        intro.pack(fill="x", pady=(0, 12))
+        ttk.Label(intro, text="Connection overview", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        ttk.Label(intro, text="Process state is not the same as a verified MCP connection. Each check is reported separately.", style="Muted.TLabel", wraplength=850).pack(anchor="w", pady=(3, 0))
+
+        cards = ttk.Frame(self.dashboard)
+        cards.pack(fill="x", pady=(0, 14))
+        for column, (key, label) in enumerate((("process", "TUNNEL PROCESS"), ("control", "CONTROL PLANE"), ("mcp", "MCP SERVER"), ("workspace", "WORKSPACE"))):
+            card = ttk.Frame(cards, style="Panel.TFrame", padding=14)
+            card.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 7, 0))
+            ttk.Label(card, text=label, style="CardTitle.TLabel").pack(anchor="w")
+            ttk.Label(card, textvariable=self.diag_vars[key], style="CardValue.TLabel").pack(anchor="w", pady=(9, 0))
+            cards.columnconfigure(column, weight=1, uniform="cards")
+
+        actions = ttk.Frame(self.dashboard)
+        actions.pack(fill="x", pady=(0, 14))
+        self.start_button = ttk.Button(actions, text="▶  Start tunnel", style="Accent.TButton", command=self._start_runtime)
+        self.start_button.pack(side="left", padx=(0, 8))
+        self.stop_button = ttk.Button(actions, text="■  Stop tunnel", command=self._stop_runtime, state="disabled")
+        self.stop_button.pack(side="left", padx=(0, 8))
+        ttk.Button(actions, text="Run diagnostics", command=self._save_and_test).pack(side="left", padx=(0, 8))
+        ttk.Button(actions, text="Open log file", command=self._open_log).pack(side="left")
+
+        log_panel = ttk.Frame(self.dashboard, style="Panel.TFrame", padding=12)
+        log_panel.pack(fill="both", expand=True)
+        log_header = ttk.Frame(log_panel, style="Panel.TFrame")
+        log_header.pack(fill="x", pady=(0, 8))
+        ttk.Label(log_header, text="LIVE ACTIVITY", style="CardTitle.TLabel").pack(side="left")
+        ttk.Label(log_header, text="Auto-refresh · latest 250 lines", background=self.PANEL, foreground=self.MUTED).pack(side="right")
+        text_frame = ttk.Frame(log_panel, style="Panel.TFrame")
+        text_frame.pack(fill="both", expand=True)
+        self.log_view = tk.Text(text_frame, height=18, bg="#171D28", fg="#CBD3E0", insertbackground=self.TEXT, relief="flat", wrap="word", font=("Cascadia Mono", 9), padx=10, pady=10, state="disabled")
+        scrollbar = ttk.Scrollbar(text_frame, orient="vertical", command=self.log_view.yview)
+        self.log_view.configure(yscrollcommand=scrollbar.set)
+        self.log_view.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self.log_view.tag_configure("error", foreground=self.RED)
+        self.log_view.tag_configure("success", foreground=self.GREEN)
+        self.log_view.tag_configure("warning", foreground=self.YELLOW)
+        self.log_view.tag_configure("muted", foreground=self.MUTED)
+
+    def _build_setup(self) -> None:
+        account = ttk.LabelFrame(self.setup_tab, text="OpenAI tunnel credentials", padding=12)
+        account.pack(fill="x", pady=(0, 12))
+        ttk.Label(account, text="Use a restricted Runtime API key with Tunnels Read and Tunnels Use permissions.", background=self.PANEL, foreground=self.MUTED, wraplength=820).pack(anchor="w")
+        links = ttk.Frame(account, style="Panel.TFrame")
+        links.pack(anchor="w", pady=(9, 8))
+        for label, url in (("Open Tunnels page", TUNNELS_URL), ("Open Runtime API keys", RUNTIME_KEYS_URL), ("Download tunnel-client", TUNNEL_DOWNLOAD_URL)):
+            ttk.Button(links, text=label, command=lambda target=url: webbrowser.open(target)).pack(side="left", padx=(0, 7))
+        self._field(account, "Tunnel ID", self.tunnel_id)
+        self._field(account, "Runtime API key", self.runtime_key, show="•")
+        ttk.Label(account, text="The key is saved in Windows Credential Manager. It is never written to the profile or config file.", background=self.PANEL, foreground=self.MUTED, wraplength=820).pack(anchor="w", pady=(5, 0))
+
+        paths = ttk.LabelFrame(self.setup_tab, text="Local components", padding=12)
+        paths.pack(fill="x", pady=(0, 12))
+        self._path_field(paths, "Workspace folder", self.workspace_root, directory=True)
+        self._path_field(paths, "MCP server (server.py)", self.server_path)
+        self._path_field(paths, "Python executable", self.python_path)
+        self._path_field(paths, "Tunnel client executable", self.tunnel_client_path)
+        self._field(paths, "Tunnel profile name", self.profile_name)
+        ttk.Checkbutton(paths, text="Start manager when I sign in to Windows (current user only)", variable=self.start_with_windows).pack(anchor="w", pady=(8, 0))
+        ttk.Label(self.setup_tab, text="Tip: the manager reads the saved key from Credential Manager every time it starts the tunnel. You do not need to paste it again after restarting Windows.", style="Muted.TLabel", wraplength=850).pack(anchor="w", pady=5)
+
+    @staticmethod
+    def _field(parent, label: str, variable: tk.StringVar, show: str = "") -> None:
+        frame = ttk.Frame(parent, style="Panel.TFrame")
+        frame.pack(fill="x", pady=4)
+        ttk.Label(frame, text=label, width=23, background="#202633", foreground="#C4CCDA").pack(side="left")
+        ttk.Entry(frame, textvariable=variable, show=show).pack(side="left", fill="x", expand=True)
+
+    def _path_field(self, parent, label: str, variable: tk.StringVar, directory: bool = False) -> None:
+        frame = ttk.Frame(parent, style="Panel.TFrame")
+        frame.pack(fill="x", pady=3)
+        ttk.Label(frame, text=label, width=23, background=self.PANEL, foreground="#C4CCDA").pack(side="left")
+        ttk.Entry(frame, textvariable=variable).pack(side="left", fill="x", expand=True)
+        ttk.Button(frame, text="Browse…", command=lambda: self._browse(variable, directory)).pack(side="left", padx=(7, 0))
+
+    def _browse(self, variable: tk.StringVar, directory: bool) -> None:
+        selected = filedialog.askdirectory() if directory else filedialog.askopenfilename(filetypes=[("Applications", "*.exe"), ("Python files", "*.py"), ("All files", "*.*")])
+        if selected:
+            variable.set(selected)
+
+    def _load_existing(self) -> None:
+        try:
+            config = load_config()
+        except ValueError as exc:
+            messagebox.showwarning("Existing configuration", str(exc))
+            config = None
+        if config:
+            self.tunnel_id.set(config.tunnel_id)
+            self.workspace_root.set(config.workspace_root)
+            self.server_path.set(config.server_path)
+            self.python_path.set(config.python_executable)
+            self.tunnel_client_path.set(config.tunnel_client_path)
+            self.profile_name.set(config.profile_name)
+            self.start_with_windows.set(config.start_with_windows)
+        try:
+            if has_runtime_key():
+                self.status.set("Runtime key found in Windows Credential Manager.")
+        except (OSError, RuntimeError) as exc:
+            self.status.set(str(exc))
+        if os.name == "nt":
+            try:
+                self.start_with_windows.set(is_startup_enabled())
+            except OSError as exc:
+                self.status.set(f"Could not read Windows startup setting: {exc}")
+
+    def _current_config(self) -> AppConfig:
+        return AppConfig(tunnel_id=self.tunnel_id.get().strip(), workspace_root=self.workspace_root.get().strip(), server_path=self.server_path.get().strip(), python_executable=self.python_path.get().strip(), tunnel_client_path=self.tunnel_client_path.get().strip(), profile_name=self.profile_name.get().strip(), start_with_windows=self.start_with_windows.get())
+
+    def _save(self) -> AppConfig | None:
+        config = self._current_config()
+        secret = self.runtime_key.get()
+        try:
+            config.validate()
+            if secret.strip():
+                store_runtime_key(secret.strip())
+            elif not has_runtime_key():
+                raise ValueError("Enter your Runtime API key.")
+            save_config(config)
+            set_startup_enabled(self.project_root, config.start_with_windows)
+        except (OSError, RuntimeError, ValueError) as exc:
+            messagebox.showerror("Setup could not be saved", str(exc))
+            return None
+        self.runtime_key.set("")
+        self.status.set("Configuration saved securely.")
+        return config
+
+    def _runtime_manager(self, config: AppConfig) -> RuntimeManager:
+        if self.runtime is None or self.runtime.config != config:
+            if self.runtime is not None:
+                self.runtime.stop()
+            self.runtime = RuntimeManager(config, self._app_directory())
+        return self.runtime
+
+    def _save_and_test(self) -> None:
+        config = self._save()
+        if config is None or self._doctor_running or self._start_pending or self._stop_pending:
+            return
+        self._doctor_running = True
+        self.status.set("Running local tunnel diagnostics…")
+        threading.Thread(target=self._run_doctor, args=(config,), daemon=True).start()
+
+    def _run_doctor(self, config: AppConfig) -> None:
+        try:
+            result = self._runtime_manager(config).doctor()
+            output = (result.stdout or "").strip()[-7000:]
+            success = result.returncode == 0
+            summary = "Local diagnostics passed." if success else "Local diagnostics reported an issue."
+            if output:
+                summary += "\n\n" + output
+        except Exception as exc:
+            summary, success = str(exc), False
+        self.root.after(0, lambda: self._finish_doctor(success, summary))
+
+    def _finish_doctor(self, success: bool, message: str) -> None:
+        self._doctor_running = False
+        self.status.set("Local diagnostics passed; remote MCP access still needs a live test." if success else "Diagnostics need attention.")
+        (messagebox.showinfo if success else messagebox.showwarning)("Connection diagnostics", message)
+        self._refresh_status()
+
+    def _start_runtime(self) -> None:
+        if self._doctor_running or self._start_pending or self._stop_pending:
+            return
+        config = self._save()
+        if config is None:
+            return
+        self._start_pending = True
+        self.status.set("Starting tunnel-client…")
+        self.start_button.configure(state="disabled")
+        threading.Thread(target=self._start_worker, args=(config,), daemon=True).start()
+
+    def _start_worker(self, config: AppConfig) -> None:
+        try:
+            self._runtime_manager(config).start()
+            result = (True, "Tunnel-client process started. Waiting for control-plane and MCP checks…")
+        except Exception as exc:
+            result = (False, str(exc))
+        self.root.after(0, lambda: self._finish_start(*result))
+
+    def _finish_start(self, success: bool, message: str) -> None:
+        self._start_pending = False
+        self.status.set(message if success else f"Could not start: {message}")
+        self._refresh_status()
+
+    def _stop_runtime(self) -> None:
+        if self.runtime is None or self._stop_pending or self._start_pending:
+            return
+        self._stop_pending = True
+        self.status.set("Stopping tunnel-client…")
+        threading.Thread(target=self._stop_worker, daemon=True).start()
+
+    def _stop_worker(self) -> None:
+        runtime = self.runtime
+        if runtime is None:
+            result = (False, "No tunnel manager is active.")
+        else:
+            try:
+                runtime.stop()
+                result = (True, "Tunnel stopped.")
+            except Exception as exc:
+                result = (False, str(exc))
+        self.root.after(0, lambda: self._finish_stop(*result))
+
+    def _finish_stop(self, success: bool, message: str) -> None:
+        self._stop_pending = False
+        self.status.set(message if success else f"Could not stop: {message}")
+        self._refresh_status()
+
+    def _read_log_tail(self, limit: int = 250) -> list[str]:
+        if self.runtime is None or not self.runtime.log_path.exists():
+            return []
+        try:
+            with self.runtime.log_path.open("r", encoding="utf-8", errors="replace") as handle:
+                return handle.readlines()[-limit:]
+        except OSError:
+            return []
+
+    def _refresh_diagnostics(self, lines: list[str]) -> None:
+        running = self.runtime is not None and self.runtime.is_running
+        self.diag_vars["process"].set("Running" if running else "Stopped")
+        if not running:
+            self.diag_vars["control"].set("Offline")
+            self.diag_vars["mcp"].set("Not running")
+            self.diag_vars["workspace"].set("Not verified")
+            self.header_status.configure(text="● OFFLINE", fg=self.MUTED)
+            return
+
+        joined = "".join(lines).lower()
+        auth_failure = any(token in joined for token in ("401 unauthorized", "403 forbidden", "authentication failed", "invalid api key"))
+        metadata_ok = "tunnel metadata fetched" in joined
+        poll_failure = any(token in joined for token in ("poll failed", "polling failed", "did not poll"))
+        mcp_failure = any(token in joined for token in ("stdio process exited", "mcp command failed", "moduleNotFoundError", "traceback (most recent call last)"))
+        mcp_started = any(token in joined for token in ("stdio process started", "mcp server started", "starting stdio"))
+
+        if auth_failure:
+            control = "Auth error"
+        elif poll_failure:
+            control = "Poll error"
+        elif metadata_ok:
+            control = "Authenticated"
+        else:
+            control = "Starting…"
+        if mcp_failure:
+            mcp = "Failed"
+        elif mcp_started:
+            mcp = "Started"
+        else:
+            mcp = "Unknown"
+
+        self.diag_vars["control"].set(control)
+        self.diag_vars["mcp"].set(mcp)
+        self.diag_vars["workspace"].set("Remote test needed")
+        if auth_failure or poll_failure or mcp_failure:
+            self.header_status.configure(text="● NEEDS ATTENTION", fg=self.RED)
+        elif metadata_ok:
+            self.header_status.configure(text="● AUTHENTICATED", fg=self.GREEN)
+        else:
+            self.header_status.configure(text="● STARTING", fg=self.YELLOW)
+
+    def _refresh_log_view(self, lines: list[str]) -> None:
+        if not hasattr(self, "log_view"):
+            return
+        content = "".join(lines)
+        if len(content) == self._last_log_size:
+            return
+        self._last_log_size = len(content)
+        self.log_view.configure(state="normal")
+        self.log_view.delete("1.0", "end")
+        for line in lines:
+            lower = line.lower()
+            tag = "error" if any(word in lower for word in ("error", "failed", "unauthorized", "panic", "traceback")) else "success" if any(word in lower for word in ("metadata fetched", "connected", "started")) else "warning" if "warning" in lower else "muted" if "debug" in lower else None
+            if tag is None:
+                self.log_view.insert("end", line)
+            else:
+                self.log_view.insert("end", line, tag)
+        self.log_view.configure(state="disabled")
+        self.log_view.see("end")
+
+    def _refresh_status(self) -> None:
+        running = self.runtime is not None and self.runtime.is_running
+        busy = self._doctor_running or self._start_pending or self._stop_pending
+        self.start_button.configure(state="disabled" if running or busy else "normal")
+        self.stop_button.configure(state="normal" if running and not busy else "disabled")
+        lines = self._read_log_tail()
+        self._refresh_diagnostics(lines)
+        self._refresh_log_view(lines)
+        if running:
+            self.status.set("Tunnel-client process is running. Check each diagnostic above for actual readiness.")
+        elif self.runtime is not None and self.runtime.exit_code is not None:
+            self.status.set(f"Tunnel-client exited with code {self.runtime.exit_code}. Check the activity log.")
+        if self.tray is None and (self.project_root / "assets" / "app.ico").is_file():
+            self._start_tray()
+
+    def _schedule_status_refresh(self) -> None:
+        if not self._closing:
+            self._refresh_status()
+            self.root.after(1200, self._schedule_status_refresh)
+
+    def _start_tray(self) -> None:
+        try:
+            self.tray = TrayController(self.project_root / "assets" / "app.ico", on_show=lambda: self._dispatch_ui(self._show_window), on_start=lambda: self._dispatch_ui(self._start_runtime), on_stop=lambda: self._dispatch_ui(self._stop_runtime), on_exit=lambda: self._dispatch_ui(self._exit))
+            self.tray.start()
+        except (RuntimeError, OSError):
+            self.tray = None
+
+    def _dispatch_ui(self, callback: Callable[[], None]) -> None:
+        self.root.after(0, callback)
+
+    def _show_window(self) -> None:
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def _on_close(self) -> None:
+        if self.tray is not None:
+            self.root.withdraw()
+            self.status.set("Running in the notification area. Use the tray icon to reopen.")
+        else:
+            self._exit()
+
+    def _open_log(self) -> None:
+        if self.runtime is None or not self.runtime.log_path.exists():
+            messagebox.showinfo("Tunnel log", "No tunnel log exists yet. Start the tunnel first.")
+            return
+        try:
+            os.startfile(str(self.runtime.log_path))
+        except (AttributeError, OSError) as exc:
+            messagebox.showerror("Tunnel log", str(exc))
+
+    def _exit(self) -> None:
+        if self._closing:
+            return
+        self._closing = True
+        if self.tray is not None:
+            self.tray.stop()
+        if self.runtime is not None:
+            try:
+                self.runtime.stop()
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        self.root.destroy()
+
+    @staticmethod
+    def _app_directory() -> Path:
+        from bridge_manager.config import get_config_directory
+        return get_config_directory()
+
+
+def main() -> None:
+    root = tk.Tk()
+    SetupWizard(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

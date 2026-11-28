@@ -1,0 +1,44 @@
+{
+  "name": "vscode-mcp-bridge-diagnostics",
+  "displayName": "VS Code MCP Bridge Diagnostics",
+  "description": "Exports read-only VS Code Problems diagnostics to a local VS Code MCP Bridge server.",
+  "version": "0.1.0",
+  "publisher": "foxynoxy",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "MCP",
+    "diagnostics",
+    "problems",
+    "errors",
+    "warnings",
+    "AI"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./extension.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/F0xyN0xy/VSCode-MCP-Bridge"
+  },
+  "bugs": {
+    "url": "https://github.com/F0xyN0xy/VSCode-MCP-Bridge/issues"
+  },
+  "homepage": "https://github.com/F0xyN0xy/VSCode-MCP-Bridge/tree/main/vscode-extension",
+  "contributes": {
+    "commands": [
+      {
+        "command": "vscodeMcpBridge.refreshDiagnostics",
+        "title": "VS Code MCP Bridge: Refresh Diagnostics Snapshot"
+      }
+    ]
+  }
+}

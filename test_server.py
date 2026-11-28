@@ -36,7 +36,7 @@ async def main():
 
     print("Connecting to MCP server over STDIO...")
 
-    async with Client(parameters) as client:
+    async with Client(server=parameters) as client:
         print("\nConnected successfully!")
 
         # 1. Discover registered tools
@@ -59,6 +59,8 @@ async def main():
             "search_text",
             "get_project_tree",
             "get_file_info",
+            "vscode_diagnostics",
+            "vscode_diagnostic_summary",
             "git_status",
             "git_diff",
             "git_log",
@@ -75,6 +77,19 @@ async def main():
 
 
         print(f"\nAll {len(expected_tools)} expected tools discovered!")
+
+        # 1b. Diagnostics tools must remain usable even before the companion
+        # VS Code extension has produced its first snapshot.
+        diagnostic_summary = await client.call_tool(
+            "vscode_diagnostic_summary",
+            {"project": "VSCode-MCP-Bridge"},
+        )
+        assert not diagnostic_summary.is_error, diagnostic_summary.content
+        diagnostic_details = await client.call_tool(
+            "vscode_diagnostics",
+            {"project": "VSCode-MCP-Bridge", "severity": "error"},
+        )
+        assert not diagnostic_details.is_error, diagnostic_details.content
 
         # 2. Exercise every read-only Git tool against this repository.
         print("\nTesting read-only Git tools...")

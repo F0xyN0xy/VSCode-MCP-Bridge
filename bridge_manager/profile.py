@@ -1,0 +1,49 @@
+"""Generate an isolated tunnel-client profile without embedding secrets."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from bridge_manager.config import AppConfig
+
+
+def build_profile(config: AppConfig) -> str:
+    """Return a tunnel-client YAML profile with Windows-safe command paths.
+
+    The tunnel-client parses stdio commands as command strings. Forward slashes
+    avoid Windows backslashes being treated as shell escapes by that parser.
+    The runtime API key is resolved from the tunnel-client process environment.
+    """
+    config.validate()
+    launcher = Path(__file__).with_name("mcp_launcher.py")
+    command_parts = (
+        Path(config.python_executable).as_posix(),
+        launcher.resolve().as_posix(),
+        Path(config.server_path).as_posix(),
+    )
+    command = " ".join(f'"{part}"' for part in command_parts)
+    return (
+        "config_version: 1\n"
+        "control_plane:\n"
+        f"  tunnel_id: {json.dumps(config.tunnel_id)}\n"
+        "  api_key: env:CONTROL_PLANE_API_KEY\n"
+        "health:\n"
+        "  listen_addr: 127.0.0.1:0\n"
+        "mcp:\n"
+        "  commands:\n"
+        "    - channel: main\n"
+        f"      command: {json.dumps(command)}\n"
+    )
+
+
+def write_profile(config: AppConfig, path: Path) -> Path:
+    content = build_profile(config)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    try:
+        temporary.write_text(content, encoding="utf-8", newline="\n")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return path

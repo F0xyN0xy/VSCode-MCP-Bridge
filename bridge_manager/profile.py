@@ -25,6 +25,7 @@ def build_profile(config: AppConfig) -> str:
 
     command_parts = (
         Path(config.python_executable).as_posix(),
+        "-s",  # Exclude packages from the Windows user-site directory.
         launcher.resolve().as_posix(),
         Path(config.server_path).as_posix(),
     )

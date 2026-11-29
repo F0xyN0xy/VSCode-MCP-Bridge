@@ -45,7 +45,7 @@ jobs:
           & $python test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
 
-          $version = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}".TrimStart("v") } else { "0.9.0-dev" }
+          $version = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}".TrimStart("v") } else { "0.10.0-dev" }
           .\package-windows.ps1 -Architecture amd64 -Version $version
           if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
       - name: Upload release asset
@@ -103,7 +103,7 @@ jobs:
           & $python test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
 
-          $version = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}".TrimStart("v") } else { "0.9.0-dev" }
+          $version = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}".TrimStart("v") } else { "0.10.0-dev" }
           .\package-windows.ps1 -Architecture arm64 -Version $version
           if ($LASTEXITCODE -ne 0) { throw "ARM64 portable packaging failed." }
       - name: Upload release asset

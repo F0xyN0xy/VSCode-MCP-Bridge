@@ -9,7 +9,8 @@ import sys
 import uuid
 from pathlib import Path
 
-from mcp import Client, StdioServerParameters
+from mcp import Client
+from mcp.client.stdio import StdioServerParameters
 
 import server as bridge_server
 
@@ -53,6 +54,7 @@ async def main():
         tool_names = {tool.name for tool in tools.tools}
 
         expected_tools = {
+            "create_project",
             "list_projects",
             "list_files",
             "read_file",
@@ -367,14 +369,14 @@ async def main():
         if not isinstance(junction_payload, dict):
             import json
 
-            junction_text = next(
-                (
-                    item.text
-                    for item in junction_filename_results.content
-                    if getattr(item, "type", None) == "text"
-                ),
-                "{}",
-            )
+            junction_text = "{}"
+            for item in junction_filename_results.content:
+                candidate = getattr(item, "text", None)
+                if getattr(item, "type", None) == "text" and isinstance(
+                    candidate, str
+                ):
+                    junction_text = candidate
+                    break
             junction_payload = json.loads(junction_text)
 
         assert isinstance(junction_payload, dict), (
@@ -403,14 +405,14 @@ async def main():
         if not isinstance(junction_text_payload, dict):
             import json
 
-            junction_text_response = next(
-                (
-                    item.text
-                    for item in junction_text_results.content
-                    if getattr(item, "type", None) == "text"
-                ),
-                "{}",
-            )
+            junction_text_response = "{}"
+            for item in junction_text_results.content:
+                candidate = getattr(item, "text", None)
+                if getattr(item, "type", None) == "text" and isinstance(
+                    candidate, str
+                ):
+                    junction_text_response = candidate
+                    break
             junction_text_payload = json.loads(junction_text_response)
 
         assert isinstance(junction_text_payload, dict), (

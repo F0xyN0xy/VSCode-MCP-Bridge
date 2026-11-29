@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 from bridge_manager.client_config import build_stdio_server_config, format_stdio_server_config
 
@@ -34,8 +35,9 @@ class ClientConfigTests(unittest.TestCase):
         self.assertEqual(result["command"], str(self.python.resolve()))
         self.assertEqual(result["args"], [str(self.server.resolve())])
         self.assertEqual(result["env"], {"MCP_WORKSPACE_ROOT": str(self.workspace.resolve())})
-        self.assertNotIn("CONTROL_PLANE_API_KEY", result["env"])
-        self.assertNotIn("OPENAI_API_KEY", result["env"])
+        environment = cast(dict[str, str], result["env"])
+        self.assertNotIn("CONTROL_PLANE_API_KEY", environment)
+        self.assertNotIn("OPENAI_API_KEY", environment)
 
     def test_formatted_entry_is_valid_json(self):
         self.assertEqual(json.loads(format_stdio_server_config(**self.arguments())), build_stdio_server_config(**self.arguments()))

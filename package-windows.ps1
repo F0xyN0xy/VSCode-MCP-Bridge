@@ -3,7 +3,7 @@ param(
     [ValidateSet("amd64", "arm64")]
     [string]$Architecture = "amd64",
     [string]$TunnelClientVersion = "v0.0.21",
-    [string]$Version = "0.9.0",
+    [string]$Version = "0.10.0",
     [string]$OutputDirectory = "dist\release"
 )
 
@@ -57,10 +57,12 @@ Set-Content -Path $Pth.FullName -Value $PthContent -Encoding ascii
 $GetPip = Join-Path $Stage "get-pip.py"
 Invoke-WebRequest -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile $GetPip
 $RuntimePython = Join-Path $RuntimeDirectory "python.exe"
-& $RuntimePython $GetPip --no-warn-script-location
+& $RuntimePython -s $GetPip --no-warn-script-location
 if ($LASTEXITCODE -ne 0) { throw "Could not bootstrap pip into the embedded runtime." }
-& $RuntimePython -m pip install --disable-pip-version-check --no-warn-script-location -r (Join-Path $Root "requirements.txt")
+& $RuntimePython -s -m pip install --disable-pip-version-check --no-warn-script-location -r (Join-Path $Root "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "Could not install MCP server dependencies into the embedded runtime." }
+& $RuntimePython -s -m pip check
+if ($LASTEXITCODE -ne 0) { throw "The embedded Python runtime has unresolved package dependencies." }
 Remove-Item $GetPip -Force
 
 Copy-Item (Join-Path $ManagerDirectory "*") $Stage -Recurse

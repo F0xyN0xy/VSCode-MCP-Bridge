@@ -40,3 +40,7 @@ This project does not claim that every MCP client has been tested. Compatibility
 - Review the client-specific configuration before saving it.
 
 Update the compatibility table only after testing tool discovery, a harmless read operation, expected error handling, and clean client shutdown on the stated client version.
+
+## Transport and encryption
+
+The local server entry uses stdio and does not add application-level encryption to the local process pipe. The desktop manager's optional remote tunnel is a separate transport component. This project has not independently audited that component's infrastructure or payload visibility and does not currently implement application-level end-to-end encryption. Do not infer E2EE from a secure transport connection alone; see [the security policy](../SECURITY.md) before enabling remote access.

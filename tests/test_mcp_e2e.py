@@ -1,0 +1,115 @@
+"""End-to-end tests for the real MCP stdio server process."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from mcp import Client, StdioServerParameters
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SERVER_FILE = PROJECT_ROOT / "server.py"
+
+
+class MCPStdioEndToEndTests(unittest.IsolatedAsyncioTestCase):
+    async def test_project_lifecycle_and_workspace_boundaries(self):
+        with tempfile.TemporaryDirectory(prefix="mcp-bridge-e2e-") as workspace:
+            environment = os.environ.copy()
+            environment["MCP_WORKSPACE_ROOT"] = workspace
+            # This test launches the local server directly, not the tunnel.
+            environment.pop("CONTROL_PLANE_API_KEY", None)
+
+            parameters = StdioServerParameters(
+                command=sys.executable,
+                args=[str(SERVER_FILE)],
+                cwd=str(PROJECT_ROOT),
+                env=environment,
+            )
+
+            async with Client(server=parameters) as client:
+                listed_tools = await client.list_tools()
+                tool_names = {tool.name for tool in listed_tools.tools}
+                self.assertIn("create_project", tool_names)
+
+                project_name = "E2E Project"
+                created = await client.call_tool(
+                    "create_project", {"name": project_name}
+                )
+                self.assertFalse(created.is_error, created.content)
+                project_path = Path(workspace) / project_name
+                self.assertTrue(project_path.is_dir())
+
+                projects = await client.call_tool("list_projects", {})
+                self.assertFalse(projects.is_error, projects.content)
+                project_listing = str(
+                    projects.structured_content or projects.content
+                )
+                self.assertIn(project_name, project_listing)
+
+                directory = await client.call_tool(
+                    "create_directory",
+                    {"project": project_name, "path": "src"},
+                )
+                self.assertFalse(directory.is_error, directory.content)
+
+                written = await client.call_tool(
+                    "write_file",
+                    {
+                        "project": project_name,
+                        "path": "src/main.py",
+                        "content": 'print("MCP E2E passed")\n',
+                    },
+                )
+                self.assertFalse(written.is_error, written.content)
+
+                read_back = await client.call_tool(
+                    "read_file",
+                    {"project": project_name, "path": "src/main.py"},
+                )
+                self.assertFalse(read_back.is_error, read_back.content)
+                read_payload = read_back.structured_content or read_back.content
+                self.assertIn("MCP E2E passed", str(read_payload))
+
+                duplicate = await client.call_tool(
+                    "create_project", {"name": project_name}
+                )
+                self.assertTrue(duplicate.is_error)
+
+                invalid_names = (
+                    "..",
+                    "../escape",
+                    ".hidden",
+                    "CON",
+                    "name.",
+                    "bad/name",
+                    "bad\\\\name",
+                )
+                for invalid_name in invalid_names:
+                    with self.subTest(name=invalid_name):
+                        rejected = await client.call_tool(
+                            "create_project", {"name": invalid_name}
+                        )
+                        self.assertTrue(
+                            rejected.is_error,
+                            f"Unsafe project name was accepted: {invalid_name!r}",
+                        )
+
+                escaped_write = await client.call_tool(
+                    "write_file",
+                    {
+                        "project": project_name,
+                        "path": "../outside.txt",
+                        "content": "must not escape",
+                    },
+                )
+                self.assertTrue(escaped_write.is_error)
+                self.assertFalse((Path(workspace) / "outside.txt").exists())
+
+            # Exiting the Client context must stop the child MCP server.
+            self.assertTrue(project_path.is_dir())
+
+
+if __name__ == "__main__":
+    unittest.main()

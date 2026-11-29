@@ -1,72 +1,85 @@
-# VS Code MCP Bridge
+# VS Code MCP Bridge Roadmap
 
-## What it is
+## Project direction
 
-VS Code MCP Bridge connects an AI client to a local development workspace through the Model Context Protocol (MCP).
+VS Code MCP Bridge connects an MCP-compatible client to a restricted local development workspace. The MCP server uses local stdio; the Windows manager can start and monitor an external tunnel client for remote access.
 
-It provides a controlled set of workspace and Git capabilities, with a Windows desktop manager to configure and monitor the connection. The MCP server currently uses stdio transport, and the manager currently relies on Windows-specific services.
+The priorities are fast project setup, dependable end-to-end behavior, clear user control, and a security model that accurately describes every trust boundary.
 
-The goal is to make the bridge secure, easy to configure, reliable, and usable with different MCP-compatible AI clients.
+## Implemented in the codebase
 
-## What we want to add
+These capabilities are present in the current source. Their presence does not mean every client, release package, or remote connection has passed end-to-end acceptance testing.
 
-### Better user interface
+- Restricted workspace discovery, file listing, bounded UTF-8 reads/writes, search, metadata, and directory-tree inspection.
+- Creation of new project directories directly under the configured workspace root using the `create_project` MCP tool.
+- Safe nested directory creation inside a selected project.
+- Workspace path checks, sensitive-file exclusions, and symbolic-link/junction/reparse-point protections.
+- Allowlisted Git read/write tools with branch, remote, hook, filter, and credential-related restrictions.
+- Optional VS Code Problems diagnostics through the companion extension.
+- Windows setup manager, Credential Manager integration, tunnel lifecycle controls, status cards, logs, and diagnostics.
+- Developer build and a separate portable Windows package builder.
+- A dashboard restart action that restarts the tunnel-client session to relaunch its managed MCP stdio child.
 
-- A cleaner, more modern manager UI with a clear layout and consistent styling.
-- A dashboard showing connection status, selected workspace, active transport, and recent activity.
-- A simpler first-time setup and configuration wizard.
-- Clear permission controls for workspace access and read/write operations.
-- Better logs and diagnostics, including useful error explanations and safe export.
-- Accessible keyboard navigation and sensible scaling.
+## Current verification status
 
-### Support for more AI clients and agents
+The following checks have been reported as completed on the current feature branch. See [docs/TESTING.md](docs/TESTING.md) for the recorded scope and remaining acceptance work.
 
-- Keep the MCP server independent of any single AI provider.
-- Add setup instructions and configuration examples for other MCP-compatible clients.
-- Test integrations with clients such as ChatGPT, Claude Desktop, Cursor, and other clients where MCP support allows it.
-- Document exactly which clients, versions, and transports have been tested.
-- Keep client-specific setup separate from the core server.
+- Python compilation completed without errors.
+- The unit-test suite passed: 33 tests, with one environment-dependent symlink test skipped.
+- The isolated stdio E2E test passed on Windows, including launch and clean subprocess shutdown.
+- The isolated Git write-tool tests passed, including rejection of unsafe credential, filter, branch, and remote configurations.
+- The MCP server integration test passed in an earlier run; rerun it after the final release-candidate edits.
+- The PyInstaller manager build completed successfully. The first AMD64 portable ZIP was created, but a subsequent dependency check exposed user-site package leakage; the packaging and launch profiles have been updated to isolate the embedded Python runtime, and a clean rebuild is still required.
+- The user reports launching the extracted portable package and connecting to the workspace. The connection was demonstrated with project file listing and Git status. Stop/restart, reconnect, and failure-recovery behavior still need separate acceptance tests.
 
-### More operating systems
+These results do not establish support for every MCP client, Windows ARM64, or a clean-machine installation.
 
-- Make the manager and supporting services less dependent on Windows-only APIs.
-- Add Linux support, including suitable credential storage and packaging.
-- Add macOS support, including Keychain integration and packaging.
-- Continue supporting Windows x64 and investigate Windows ARM64.
-- Only advertise platforms that have passed installation, upgrade, and runtime testing.
+## Next priorities
 
-### Our own tunnel / remote connection
+### 1. Release quality
 
-- Investigate building a first-party tunnel instead of depending entirely on an external tunnel client.
-- Allow a user to securely connect to their local bridge from a remote supported AI client.
-- Use explicit device pairing, authentication, short-lived credentials, and the ability to revoke access.
-- Keep local connections working without requiring the tunnel.
-- Make remote access optional and disabled unless the user enables it.
-- Evaluate hosting, privacy, reliability, abuse prevention, and operating costs before deciding whether to run a hosted relay.
+- Decide whether to publish a public release feed or use a secure authenticated design for updates. The current source repository is private, so anonymous startup release checks cannot access its metadata or assets.
 
-### Reliability and release quality
+- Complete the v0.10.0 release-candidate review and run the complete documented test suite after the final edits.
+- Test tunnel stop, restart, disconnect, reconnect, and failure recovery.
+- Verify the downloaded GitHub release ZIP against its published SHA-256 checksum.
+- Keep release notes, checksums, third-party notices, and tested compatibility claims accurate.
 
-- Improve startup, shutdown, reconnect, and error recovery.
-- Make diagnostics useful without exposing secrets or unnecessary workspace content.
-- Add stronger automated tests and platform-specific CI checks.
-- Verify bundled tools and dependencies, including their versions, integrity, and licenses.
-- Provide clear release notes, checksums, and a tested compatibility/support list.
+### 2. Workspace workflow
 
-## What we will not add
+- Keep project creation and nested folder/file creation predictable and fast.
+- Consider optional project templates only after the core create/read/write flow is stable.
+- Keep project creation limited to one direct child of the configured workspace root; do not add arbitrary filesystem paths or unrestricted shell execution.
 
-- Arbitrary shell or terminal execution as a general-purpose MCP tool.
-- Unauthenticated public access to a user's local MCP server.
-- Silent uploading or collection of source files, logs, diagnostics, or telemetry.
-- Remote access that is enabled without the user's explicit choice.
-- Claims of support for an AI client, operating system, or architecture that has not been tested.
-- A hosted tunnel service before its security, privacy, abuse controls, and operating costs are understood.
-- Features that weaken workspace boundaries or bypass the user's permission settings.
+### 3. Encryption and remote trust model
 
-## Current limitations to keep in mind
+- Document which data stays local, which data crosses the tunnel, which components terminate transport encryption, and what each intermediary can access.
+- Verify the external tunnel provider's current transport and payload-handling guarantees before making security claims.
+- The bridge does not currently implement application-level end-to-end encryption. Do not describe the existing tunnel as E2EE.
+- If a first-party remote transport is pursued, design explicit device pairing, authenticated key exchange, forward secrecy, key rotation/revocation, replay protection, and recovery before implementation.
+- Prefer established, independently reviewed cryptographic protocols and libraries; do not invent a custom encryption scheme.
+- Keep remote access optional and disabled unless the user explicitly enables it.
 
-- The desktop manager is currently Windows-focused.
-- The MCP server currently uses stdio transport.
-- The VS Code extension is for diagnostics; it is not itself the MCP host or the universal AI-client integration.
-- Remote tunnel support is currently tied to an external tunnel-client setup.
+### 4. Platform and client support
 
-These are descriptions of the current implementation, not promises about future compatibility.
+- Keep the MCP server independent of a single AI provider.
+- Test named clients and record exact versions and transport methods.
+- Investigate Linux and macOS support with appropriate credential storage and packaging.
+- Advertise Windows ARM64 or other platform support only after clean installation and runtime tests.
+
+## Non-goals and safety boundaries
+
+- No arbitrary shell or terminal execution as a general-purpose MCP tool.
+- No unauthenticated public access to the local MCP server.
+- No silent source-file, diagnostic, log, or telemetry uploads.
+- No remote access enabled without explicit user choice.
+- No weakening of workspace boundaries or user permission settings.
+- No claims of E2EE, client compatibility, or platform support without verification.
+
+## Current limitations
+
+- The desktop manager is Windows-focused.
+- The MCP server's client-facing local transport is stdio.
+- The external tunnel is a separate component and has not been independently security-audited by this project.
+- Application-level E2EE is not implemented.
+- The VS Code extension exports diagnostics; it is not itself the MCP host.

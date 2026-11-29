@@ -56,6 +56,26 @@ class RuntimeManagerTests(unittest.TestCase):
     @patch("bridge_manager.runtime.write_profile")
     @patch("bridge_manager.runtime.read_runtime_key", return_value="runtime-test-key")
     @patch("bridge_manager.runtime.subprocess.Popen")
+    def test_stop_then_start_launches_a_fresh_tunnel_process(self, popen, _key, _profile):
+        first_process = Mock()
+        first_process.poll.return_value = None
+        second_process = Mock()
+        second_process.poll.return_value = None
+        popen.side_effect = [first_process, second_process]
+
+        self.manager.start()
+        self.assertTrue(self.manager.is_running)
+        self.manager.stop()
+        self.assertFalse(self.manager.is_running)
+        self.manager.start()
+
+        self.assertEqual(popen.call_count, 2)
+        first_process.terminate.assert_called_once()
+        self.assertTrue(self.manager.is_running)
+
+    @patch("bridge_manager.runtime.write_profile")
+    @patch("bridge_manager.runtime.read_runtime_key", return_value="runtime-test-key")
+    @patch("bridge_manager.runtime.subprocess.Popen")
     def test_start_uses_profile_file_and_workspace(self, popen, _key, _profile):
         process = Mock()
         process.poll.return_value = None

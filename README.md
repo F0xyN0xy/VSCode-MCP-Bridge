@@ -4,7 +4,7 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
-![Version 0.9.0](https://img.shields.io/badge/version-0.9.0-informational)
+![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-informational)
 ![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 [![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
@@ -22,6 +22,7 @@ A local Model Context Protocol (MCP) server and Windows desktop manager for insp
 - [Run locally](#run-locally)
 - [Build the Windows manager](#build-the-windows-manager)
 - [Run integration tests](#run-integration-tests)
+- [End-to-end testing guide](docs/TESTING.md)
 - [Workspace scope and safety](#workspace-scope-and-safety)
 - [Security](#security)
 - [Contributing](#contributing)
@@ -34,6 +35,7 @@ A local Model Context Protocol (MCP) server and Windows desktop manager for insp
 ### Workspace tools
 
 - List projects and files.
+- Create new project folders directly inside the configured workspace root with portable name validation.
 - Read UTF-8 files.
 - Create directories and write files with overwrite protection.
 - Search filenames and file contents.
@@ -61,7 +63,7 @@ Git access is implemented as a fixed allowlist of Git subcommands. There is no a
 
 - Save non-secret configuration under `%APPDATA%\VSCodeMCPBridge`.
 - Store the Runtime API key in Windows Credential Manager.
-- Run the tunnel-client in the background and stop it from the manager.
+- Run, stop, and restart the tunnel-client session from the manager; restarting the session causes the tunnel-client to relaunch its managed MCP stdio process.
 - Show separate tunnel-process, control-plane, MCP-child, and remote-workspace diagnostic states.
 - Display a live, color-highlighted tunnel log tail in the manager; select and copy text with Ctrl+C, use Ctrl+A to select all, or copy the visible log with the Copy log button.
 - Open a GitHub bug-report draft when errors are detected; the sanitized report is copied to the clipboard instead of being placed in the URL (avoiding browser URL-length limits). Review it for private information before pasting and submitting; reports are never submitted automatically.
@@ -117,7 +119,7 @@ Alternatively, run the MCP server directly for development:
 python server.py
 ```
 
-In the manager, configure the tunnel ID, restricted Runtime API key, workspace, `server.py`, Python executable, and tunnel-client executable. Choose **Save & test** to validate the tunnel configuration, then **Start tunnel** to launch it. Use **Stop tunnel** to stop it. The API key is stored in Windows Credential Manager and is not written to the JSON configuration or generated YAML profile.
+In the manager, configure the tunnel ID, restricted Runtime API key, workspace, `server.py`, Python executable, and tunnel-client executable. Choose **Save & test** to validate the tunnel configuration, then **Start tunnel** to launch it. Use **Restart MCP server** to restart the tunnel-client session and its managed MCP stdio child, or **Stop tunnel** to stop the session. The API key is stored in Windows Credential Manager and is not written to the JSON configuration or generated YAML profile.
 
 Closing the manager window hides it in the notification area while the manager remains active. Use the tray menu to reopen it or exit. The optional sign-in setting creates a per-user Windows Run registry entry; it does not require administrator privileges.
 
@@ -137,16 +139,19 @@ dist\VSCodeMCPBridge\VSCodeMCPBridge.exe
 
 The build script creates or reuses `.venv`, installs `build-requirements.txt`, and runs PyInstaller. Distribute the complete `dist\VSCodeMCPBridge` folder, not only the executable.
 
-**Packaging limitation:** this build packages the desktop manager and its UI dependencies. It does not yet bundle the MCP Python environment, the project server source, or the OpenAI tunnel-client executable. The manager therefore still needs those components installed or downloaded separately and selected in its setup window. The portable release builder is `package-windows.ps1`. It assembles the manager, an embedded Python runtime, the MCP server files, and the official OpenAI tunnel-client archive into an architecture-labelled ZIP. Examples: `VSCodeMCPBridge-0.9.0-windows-amd64.zip` and `VSCodeMCPBridge-0.9.0-windows-arm64.zip`. The GitHub Actions release workflow builds amd64 on `windows-latest` and ARM64 on the standard `windows-11-arm` hosted runner when the repository is public. Both builds run compilation, unit tests, and integration tests using the project virtual environment before packaging. Review the included third-party notices and verify each resulting package on a clean matching-architecture Windows machine before publishing it.
+The PyInstaller developer build packages the desktop manager and its UI dependencies. It does not bundle the MCP Python environment, project server source, or tunnel-client executable; select those components in the setup window when running this developer build. The separate portable release builder, `package-windows.ps1`, assembles the manager, an embedded Python runtime, the MCP server files, and the official OpenAI tunnel-client archive into an architecture-labelled ZIP. For v0.10.0, the expected AMD64 filename is `VSCodeMCPBridge-0.10.0-windows-amd64.zip`. The GitHub Actions release workflow runs compilation, unit tests, and integration tests before packaging. Review the included third-party notices and verify each package on a clean matching-architecture Windows machine before publishing it.
 
 ## Run integration tests
 
 ```powershell
 python -m compileall -q server.py git_tools.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
 python -m unittest discover -s tests -v
+python -m unittest discover -s tests -p "test_mcp_e2e.py" -v
 python test_server.py
 python test_git_write_tools.py
 ```
+
+The stdio end-to-end test starts a separate MCP server process against an isolated temporary workspace. It checks tool discovery, project creation, listing, nested directory and file creation, read-back, duplicate and unsafe-name rejection, traversal rejection, and client-context shutdown. It does not exercise the external tunnel or prove remote-client connectivity.
 
 The workspace integration test creates a temporary test directory inside this repository and registers process-exit cleanup so the directory is also removed when the test process exits after a failure. It checks Git tool discovery, workspace operations, safety restrictions, and invalid Git write-tool inputs without intentionally changing repository state.
 
@@ -172,7 +177,7 @@ The Git write-tool test uses `MCP_WORKSPACE_ROOT` when set; otherwise it default
 
 ## Security
 
-Security is a core design concern, but these application-level checks are not a substitute for OS-level isolation.
+Security is a core design concern, but these application-level checks are not a substitute for OS-level isolation. The local MCP stdio process does not add application-level end-to-end encryption. For tunnel transport and trust boundaries, see [SECURITY.md](SECURITY.md); do not assume that use of HTTPS alone means a relay cannot access payloads.
 
 - Read [SECURITY.md](SECURITY.md) for supported versions and responsible vulnerability reporting.
 - Do not expose this server or its tunnel endpoint to an untrusted network.
@@ -198,6 +203,7 @@ The main VS Code MCP Bridge project is licensed under the [MIT License](LICENSE)
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
 - The current PyInstaller output is a manager-only one-folder build; Python, the MCP server source/environment, and tunnel-client are separate prerequisites.
+- Automatic update installation is not enabled yet because this GitHub repository is private. A public release feed or a deliberate authenticated update design is required before startup checks can work for portable users.
 - Tray support depends on pystray and Pillow and may be unavailable in unusual Windows desktop environments.
 - Startup registration is per-user and depends on the manager executable or source checkout remaining at the same path.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.

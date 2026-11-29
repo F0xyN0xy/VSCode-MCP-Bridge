@@ -108,6 +108,8 @@ def _load_snapshot(project: str, project_root: Path) -> dict[str, Any]:
         raise ValueError("Diagnostics snapshot contains an invalid workspace path.")
 
     generated_at = snapshot.get("generated_at")
+    if not isinstance(generated_at, str):
+        raise ValueError("Diagnostics snapshot has an invalid timestamp.")
     try:
         timestamp = datetime.fromisoformat(generated_at)
         if timestamp.tzinfo is None:

@@ -18,15 +18,34 @@ class McpLauncherTests(unittest.TestCase):
             old_argv = sys.argv
             old_control_key = os.environ.get("CONTROL_PLANE_API_KEY")
             old_openai_key = os.environ.get("OPENAI_API_KEY")
+            secret_names = (
+                "OPENAI_ADMIN_KEY",
+                "ANTHROPIC_API_KEY",
+                "GITHUB_TOKEN",
+                "AWS_SECRET_ACCESS_KEY",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+            )
+            old_secrets = {name: os.environ.get(name) for name in secret_names}
             try:
                 sys.argv = ["mcp_launcher.py", str(server)]
                 os.environ["CONTROL_PLANE_API_KEY"] = "test-runtime-secret"
                 os.environ["OPENAI_API_KEY"] = "test-fallback-secret"
+                os.environ["OPENAI_ADMIN_KEY"] = "test-admin-secret"
+                os.environ["ANTHROPIC_API_KEY"] = "test-anthropic-secret"
+                os.environ["GITHUB_TOKEN"] = "test-github-token"
+                os.environ["AWS_SECRET_ACCESS_KEY"] = "test-aws-secret"
+                os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = (
+                    "C:/private/credentials.json"
+                )
                 with patch("bridge_manager.mcp_launcher.runpy.run_path") as run_path:
                     mcp_launcher.main()
                 self.assertNotIn("CONTROL_PLANE_API_KEY", os.environ)
                 self.assertNotIn("OPENAI_API_KEY", os.environ)
-                run_path.assert_called_once_with(str(server.resolve()), run_name="__main__")
+                for name in secret_names:
+                    self.assertNotIn(name, os.environ)
+                run_path.assert_called_once_with(
+                    str(server.resolve()), run_name="__main__"
+                )
             finally:
                 sys.argv = old_argv
                 if old_control_key is None:
@@ -37,6 +56,11 @@ class McpLauncherTests(unittest.TestCase):
                     os.environ.pop("OPENAI_API_KEY", None)
                 else:
                     os.environ["OPENAI_API_KEY"] = old_openai_key
+                for name, old_value in old_secrets.items():
+                    if old_value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = old_value
 
 
 if __name__ == "__main__":

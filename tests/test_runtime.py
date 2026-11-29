@@ -40,7 +40,10 @@ class RuntimeManagerTests(unittest.TestCase):
     @patch("bridge_manager.runtime.subprocess.run")
     def test_doctor_uses_supported_config_flag_and_workspace(self, run, _key, _profile):
         run.return_value = subprocess.CompletedProcess(args=[], returncode=0, stdout="ok")
-        result = self.manager.doctor()
+        with patch.dict(
+            "os.environ", {"ANTHROPIC_API_KEY": "unrelated-secret"}
+        ):
+            result = self.manager.doctor()
         args, kwargs = run.call_args
         self.assertEqual(result.returncode, 0)
         self.assertEqual(args[0][1:3], ["doctor", "--config"])
@@ -48,6 +51,7 @@ class RuntimeManagerTests(unittest.TestCase):
         self.assertEqual(kwargs["env"]["MCP_WORKSPACE_ROOT"], str(self.workspace))
         self.assertEqual(kwargs["env"]["CONTROL_PLANE_API_KEY"], "runtime-test-key")
         self.assertNotIn("OPENAI_ADMIN_KEY", kwargs["env"])
+        self.assertNotIn("ANTHROPIC_API_KEY", kwargs["env"])
 
     @patch("bridge_manager.runtime.write_profile")
     @patch("bridge_manager.runtime.read_runtime_key", return_value="runtime-test-key")
@@ -57,13 +61,17 @@ class RuntimeManagerTests(unittest.TestCase):
         process.poll.return_value = None
         popen.return_value = process
 
-        self.manager.start()
+        with patch.dict(
+            "os.environ", {"AWS_SECRET_ACCESS_KEY": "unrelated-secret"}
+        ):
+            self.manager.start()
 
         args, kwargs = popen.call_args
         self.assertEqual(args[0][1:3], ["run", "--profile-file"])
         self.assertEqual(kwargs["env"]["MCP_WORKSPACE_ROOT"], str(self.workspace))
         self.assertEqual(kwargs["env"]["CONTROL_PLANE_API_KEY"], "runtime-test-key")
         self.assertNotIn("OPENAI_ADMIN_KEY", kwargs["env"])
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", kwargs["env"])
         self.assertTrue(self.manager.is_running)
 
 

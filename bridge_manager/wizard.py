@@ -1,4 +1,4 @@
-""""Windows setup wizard and live tunnel manager UI."""
+"""Windows setup wizard and live tunnel manager UI."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable
 from tkinter import filedialog, messagebox, ttk
 
+from bridge_manager import __version__
 from bridge_manager.config import AppConfig, load_config, save_config
 from bridge_manager.credentials import has_runtime_key, store_runtime_key
 from bridge_manager.runtime import RuntimeManager
@@ -619,7 +620,7 @@ class SetupWizard:
             "## Problem description\n\n"
             "Please describe what happened and what you expected.\n\n"
             "## Diagnostics\n"
-            f"- Application version: 0.8.0\n"
+            f"- Application version: {__version__}\n"
             f"- Tunnel process exit code: {exit_text}\n"
             f"{diagnostics}\n\n"
             "## Recent sanitized log output\n"

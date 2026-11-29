@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,13 +25,47 @@ def diagnostics_directory() -> Path:
     return base / "VSCodeMCPBridge" / "diagnostics"
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    """Detect symlinks and Windows reparse points without following them."""
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+    if stat.S_ISLNK(metadata.st_mode):
+        return True
+    if os.name == "nt" and getattr(metadata, "st_file_attributes", 0) & 0x0400:
+        return True
+
+    is_junction = getattr(path, "is_junction", None)
+    if is_junction is not None:
+        try:
+            return bool(is_junction())
+        except OSError:
+            return True
+    return False
+
+
 def _diagnostics_path(project: str, project_root: Path) -> Path:
     if not PROJECT_NAME_PATTERN.fullmatch(project) or project in {".", ".."}:
         raise ValueError("Invalid project name for diagnostics lookup.")
     directory = diagnostics_directory()
+
+    # Do not let a redirected app directory or diagnostics folder turn this
+    # read-only integration into a path for exposing arbitrary external files.
+    for component in (directory.parent, directory):
+        if _is_link_or_junction(component):
+            raise ValueError(
+                "Diagnostics directories cannot be symbolic links or junctions."
+            )
+
     target = directory / f"{project}.json"
-    if target.is_symlink():
-        raise ValueError("Diagnostics file cannot be a symbolic link.")
+    if _is_link_or_junction(target):
+        raise ValueError(
+            "Diagnostics files cannot be symbolic links or reparse points."
+        )
     return target
 
 

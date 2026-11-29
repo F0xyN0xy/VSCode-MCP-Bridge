@@ -1,10 +1,12 @@
 """VS Code MCP Bridge — restricted workspace inspection and read/write server."""
 
 import os
+import stat
 import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from bridge_manager import __version__
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -41,12 +43,12 @@ MAX_TREE_DEPTH = 5
 
 server = MCPServer(
     name="vscode-mcp-bridge",
-    version="0.8.0",
+    version=__version__,
     instructions=(
         "Development workspace bridge. "
         "All paths must remain inside Documents/Coding. "
         "Only direct child project directories are accessible. "
-        "Generated directories, symbolic links and credential-sensitive "
+        "Generated directories, symbolic links, junctions, and credential-sensitive "
         "files are excluded. Write operations are restricted to project "
         "directories. Never attempt to access files outside this workspace."
     ),
@@ -56,6 +58,42 @@ server = MCPServer(
 # ---------------------------------------------------------------------------
 # Path and security helpers
 # ---------------------------------------------------------------------------
+
+def is_link_or_junction(path: Path) -> bool:
+    """Return whether a path is a symbolic link or Windows reparse point.
+
+    Path.is_junction() was added in Python 3.12. The st_file_attributes
+    fallback also detects junctions when the bridge is imported by an older
+    Python runtime. Treat other Windows reparse points as links as well:
+    following an unfamiliar reparse point is not safe for workspace isolation.
+    """
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        # Fail closed when the filesystem cannot tell us what this path is.
+        return True
+
+    if stat.S_ISLNK(metadata.st_mode):
+        return True
+
+    if os.name == "nt":
+        # FILE_ATTRIBUTE_REPARSE_POINT is 0x0400. Use the numeric constant so
+        # this remains available on all supported Python versions.
+        if getattr(metadata, "st_file_attributes", 0) & 0x0400:
+            return True
+
+        # Prefer the standard-library junction check when it is available.
+        is_junction = getattr(path, "is_junction", None)
+        if is_junction is not None:
+            try:
+                return bool(is_junction())
+            except OSError:
+                return True
+
+    return False
+
 
 def get_project(project: str) -> Path:
     """Resolve a direct child project of the workspace."""
@@ -67,8 +105,8 @@ def get_project(project: str) -> Path:
         raise ValueError("Provide a project folder name, not a path.")
 
     raw_candidate = WORKSPACE_ROOT / project
-    if raw_candidate.is_symlink():
-        raise ValueError("Project directories cannot be symbolic links.")
+    if is_link_or_junction(raw_candidate):
+        raise ValueError("Project directories cannot be symbolic links or junctions.")
 
     candidate = raw_candidate.resolve(strict=True)
 
@@ -93,7 +131,7 @@ def get_project_roots(project: str | None = None) -> list[tuple[str, Path]]:
         if item.name.startswith(".") or item.name.lower() in IGNORED_DIRS:
             continue
 
-        if item.is_symlink() or not item.is_dir():
+        if is_link_or_junction(item) or not item.is_dir():
             continue
 
         roots.append((item.name, item))
@@ -124,32 +162,79 @@ def is_sensitive_file(path: Path) -> bool:
         ".env",
         ".npmrc",
         ".pypirc",
+        ".netrc",
+        ".git-credentials",
+        "credentials",
         "credentials.json",
         "secrets.json",
+        "auth.json",
+        "accesstokens.json",
+        "application_default_credentials.json",
     }
 
-    if name in blocked_names:
+    if name in blocked_names or name.endswith(".env"):
         return True
 
     if name.startswith(".env."):
         return True
 
-    if name.endswith((".pem", ".key", ".p12", ".pfx", ".keystore")):
+    if name.endswith((".pem", ".key", ".p12", ".pfx", ".keystore", ".p8")):
         return True
 
-    if name.startswith(("id_rsa", "id_ed25519")):
+    if name.startswith(("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")):
+        return True
+
+    # Common credential stores whose filenames are otherwise generic.
+    path_parts = tuple(part.casefold() for part in path.parts)
+    sensitive_paths = (
+        (".aws", "credentials"),
+        (".docker", "config.json"),
+        (".kube", "config"),
+        (".config", "gcloud", "application_default_credentials.json"),
+        (".config", "gh", "hosts.yml"),
+        (".azure", "accesstokens.json"),
+    )
+    if any(
+        len(path_parts) >= len(suffix)
+        and path_parts[-len(suffix):] == suffix
+        for suffix in sensitive_paths
+    ):
         return True
 
     return False
 
 
+def validate_relative_path(relative_path: str, requested: Path) -> None:
+    """Reject path forms that can escape or alias files on Windows."""
+    if requested.is_absolute() or requested.root or requested.drive:
+        raise ValueError("Absolute and drive-relative paths are not permitted.")
+
+    if chr(0) in relative_path:
+        raise ValueError("Null bytes are not permitted in paths.")
+
+    if os.name == "nt":
+        reserved_names = {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{number}" for number in range(1, 10)),
+            *(f"LPT{number}" for number in range(1, 10)),
+        }
+        for part in requested.parts:
+            # A colon introduces an NTFS alternate data stream. It can also
+            # disguise the default stream of an otherwise blocked secret file.
+            if ":" in part:
+                raise ValueError("Windows alternate data stream paths are blocked.")
+
+            device_name = part.split(".", 1)[0].strip(" .").upper()
+            if device_name in reserved_names:
+                raise ValueError("Windows device paths are not permitted.")
+
+
 def resolve_inside(base: Path, relative_path: str) -> Path:
-    """Resolve an existing path while rejecting traversal and symlinks."""
+    """Resolve an existing path while rejecting traversal and links."""
 
-    requested = Path(relative_path or ".")
-
-    if requested.is_absolute():
-        raise ValueError("Absolute paths are not permitted.")
+    raw_path = relative_path or "."
+    requested = Path(raw_path)
+    validate_relative_path(raw_path, requested)
 
     if ".." in requested.parts:
         raise ValueError("Parent-directory traversal is not permitted.")
@@ -165,8 +250,8 @@ def resolve_inside(base: Path, relative_path: str) -> Path:
 
         current = current / part
 
-        if current.is_symlink():
-            raise ValueError("Access through symbolic links is blocked.")
+        if is_link_or_junction(current):
+            raise ValueError("Access through symbolic links and junctions is blocked.")
 
     try:
         candidate = current.resolve(strict=True)
@@ -186,8 +271,10 @@ def resolve_write_target(base: Path, relative_path: str) -> Path:
 
     requested = Path(relative_path)
 
-    if not relative_path or requested.is_absolute():
+    if not relative_path:
         raise ValueError("Provide a relative path.")
+
+    validate_relative_path(relative_path, requested)
 
     if ".." in requested.parts:
         raise ValueError("Parent-directory traversal is not permitted.")
@@ -204,8 +291,8 @@ def resolve_write_target(base: Path, relative_path: str) -> Path:
             continue
         current = current / part
 
-        if current.is_symlink():
-            raise ToolError("Writing through symbolic links is blocked.")
+        if is_link_or_junction(current):
+            raise ToolError("Writing through symbolic links and junctions is blocked.")
         if not current.exists():
             raise ToolError(
                 "Parent directory does not exist. Create it first with create_directory."
@@ -223,8 +310,8 @@ def resolve_write_target(base: Path, relative_path: str) -> Path:
 
     target = parent / requested.name
 
-    if target.is_symlink():
-        raise ValueError("Writing through symbolic links is blocked.")
+    if is_link_or_junction(target):
+        raise ValueError("Writing through symbolic links and junctions is blocked.")
 
     if not target.resolve(strict=False).is_relative_to(base):
         raise ValueError("Target escapes the permitted project.")
@@ -239,30 +326,63 @@ def iter_project_files(
     project_root: Path,
     on_error=None,
 ):
-    """Yield regular, permitted files without following symbolic links."""
+    """Yield permitted files using an explicit, no-follow directory walk.
 
-    for current, dirs, files in os.walk(
-        project_root,
-        topdown=True,
-        followlinks=False,
-        onerror=on_error,
-    ):
-        current_path = Path(current)
+    Do not rely on os.walk(followlinks=False) for Windows junctions: junctions
+    are reparse points, not ordinary symbolic links, and their treatment by
+    directory walkers differs across Python/Windows versions. Inspect each
+    entry before deciding whether it may be added to the traversal stack.
+    """
+    pending = [project_root]
 
-        dirs[:] = sorted(
-            directory
-            for directory in dirs
-            if not is_ignored_directory(directory)
-            and not (current_path / directory).is_symlink()
-        )
+    while pending:
+        current_path = pending.pop()
 
-        for filename in sorted(files, key=str.casefold):
-            file_path = current_path / filename
+        # A directory can be replaced with a junction after it was queued.
+        # Recheck immediately before scanning it.
+        if is_link_or_junction(current_path):
+            continue
 
-            if file_path.is_symlink() or is_sensitive_file(file_path):
+        try:
+            with os.scandir(current_path) as iterator:
+                entries = sorted(iterator, key=lambda entry: entry.name.casefold())
+        except OSError as exc:
+            if on_error is not None:
+                on_error(exc)
+            continue
+
+        child_directories = []
+
+        for entry in entries:
+            if is_ignored_directory(entry.name):
                 continue
 
-            yield file_path
+            entry_path = Path(entry.path)
+
+            # Check the reparse-point bit before asking whether the entry is a
+            # directory or file. Those queries can follow Windows junctions.
+            if is_link_or_junction(entry_path):
+                continue
+
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    child_directories.append(entry_path)
+                    continue
+
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+            except OSError as exc:
+                if on_error is not None:
+                    on_error(exc)
+                continue
+
+            if is_sensitive_file(entry_path):
+                continue
+
+            yield entry_path
+
+        # Preserve deterministic depth-first traversal order.
+        pending.extend(reversed(child_directories))
 
 
 def validate_result_limit(max_results: int) -> None:
@@ -326,7 +446,7 @@ def list_files(
             directory
             for directory in dirs
             if not is_ignored_directory(directory)
-            and not (current_path / directory).is_symlink()
+            and not is_link_or_junction(current_path / directory)
         )
 
         if depth >= max_depth:
@@ -350,7 +470,7 @@ def list_files(
         for filename in sorted(files, key=str.casefold):
             file_path = current_path / filename
 
-            if file_path.is_symlink() or is_sensitive_file(file_path):
+            if is_link_or_junction(file_path) or is_sensitive_file(file_path):
                 continue
 
             if len(entries) >= MAX_LIST_ENTRIES:
@@ -518,7 +638,7 @@ def search_files(
     """Find files whose names contain a search string.
 
     Searches all projects by default. Optionally restrict to one project.
-    Generated directories, symbolic links and sensitive files are skipped.
+    Generated directories, symbolic links, junctions, and sensitive files are skipped.
     Scanning is capped at 10,000 files per request.
     """
 
@@ -739,7 +859,7 @@ def get_project_tree(
             children = sorted(
                 (
                     child for child in current.iterdir()
-                    if not child.is_symlink()
+                    if not is_link_or_junction(child)
                     and (
                         child.is_dir()
                         or (
@@ -822,7 +942,7 @@ def get_file_info(project: str, path: str) -> dict:
 
 from git_tools import register_git_tools
 
-register_git_tools(server, get_project, resolve_inside)
+register_git_tools(server, get_project, resolve_inside, is_sensitive_file)
 
 
 # Read-only integration with the companion VS Code extension.

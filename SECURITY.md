@@ -23,7 +23,7 @@ Please allow reasonable time for investigation and a fix before publicly disclos
 
 The bridge is intended for local, single-user development. It is not a hardened multi-user service or a general-purpose remote execution environment.
 
-Current safeguards include workspace path restrictions, sensitive-file exclusions, bounded file operations, a fixed Git command allowlist, restrictions on Git staging and pushing, and disabled local Git hooks for bridge-triggered Git writes.
+Current safeguards include workspace path restrictions, symbolic-link/junction/reparse-point checks, Windows path-alias and alternate-data-stream rejection, sensitive-file exclusions, bounded file operations, and a fixed Git command allowlist. Bridge-issued Git operations disable repository-local fsmonitor commands, external diff/text conversion, clean filters on staged files, commit signing, and local hooks; pushing is restricted to HTTPS GitHub remotes.
 
 These safeguards reduce risk but do not provide an OS-level sandbox. Filesystem race conditions and risks from a compromised local account, MCP client, Python environment, tunnel, or host remain relevant.
 

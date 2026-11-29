@@ -20,7 +20,12 @@ class GitCommandFailed(Exception):
     """Internal signal for an unsuccessful, allowlisted Git command."""
 
 
-def register_git_tools(server, get_project: Callable, resolve_inside: Callable) -> None:
+def register_git_tools(
+    server,
+    get_project: Callable,
+    resolve_inside: Callable,
+    is_sensitive_file: Callable[[Path], bool],
+) -> None:
     """Register allowlisted Git inspection and explicit write operations."""
 
     def resolve_project(project: str) -> Path:
@@ -52,7 +57,9 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
 
         try:
             completed = subprocess.run(
-                ["git", *args],
+                # A repository-local fsmonitor command is executable code.
+                # Override it for every bridge-issued Git operation.
+                ["git", "-c", "core.fsmonitor=false", *args],
                 cwd=root,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -159,7 +166,10 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         root = repository_root(project)
         relative = validate_path(root, path)
 
-        args = ["diff", "--no-ext-diff", "--no-color", "--unified=3"]
+        args = [
+            "diff", "--no-ext-diff", "--no-textconv",
+            "--no-color", "--unified=3",
+        ]
         if staged:
             args.append("--cached")
         args.append("--")
@@ -254,6 +264,7 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         args = [
             "show",
             "--no-ext-diff",
+            "--no-textconv",
             "--no-renames",
             "--no-color",
             "--format=fuller",
@@ -294,22 +305,31 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
             target = root / relative
             if not target.is_file():
                 raise ToolError("Only individual existing files can be staged.")
-            filename = target.name.lower()
-            if (
-                filename in {
-                    ".env", ".npmrc", ".pypirc",
-                    "credentials.json", "secrets.json",
-                }
-                or filename.startswith((".env.", "id_rsa", "id_ed25519"))
-                or target.suffix.lower() in {
-                    ".pem", ".key", ".p12", ".pfx", ".keystore",
-                }
-            ):
+            if is_sensitive_file(target):
                 raise ToolError("Staging credential-sensitive files is blocked.")
             if relative == ".git" or relative.startswith(".git/"):
                 raise ToolError("Git metadata cannot be staged.")
             if relative in validated:
                 continue
+
+            # Git clean filters can execute arbitrary commands during git add.
+            # Refuse files with a configured filter attribute rather than
+            # allowing repository-local filter drivers to run.
+            attributes = run_git_or_error(
+                root,
+                ["check-attr", "filter", "--", relative],
+                "Git could not inspect attributes for the selected file.",
+            )["stdout"]
+            if any(
+                ": filter: " in line
+                and line.rsplit(": filter: ", 1)[1].strip().casefold() not in {"unspecified", "unset"}
+                for line in attributes.splitlines()
+            ):
+                raise ToolError(
+                    "Staging files with Git clean filters is blocked because "
+                    "filters can execute external commands."
+                )
+
             validated.append(relative)
 
         result = run_git_or_error(
@@ -334,7 +354,7 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
         if not staged:
             raise ToolError("There are no staged changes to commit.")
         run_git_or_error(
-            root, ["-c", "core.hooksPath=NUL", "commit", "-m", message],
+            root, ["-c", "core.hooksPath=NUL", "-c", "commit.gpgsign=false", "commit", "-m", message],
             "Git could not create the commit. Check local Git author identity and hooks.",
         )
         commit = run_git_or_error(
@@ -408,6 +428,7 @@ def register_git_tools(server, get_project: Callable, resolve_inside: Callable) 
                     "-c", "protocol.https.allow=always",
                     "-c", "credential.helper=",
                     "-c", "credential.helper=manager",
+                    "-c", "core.askPass=",
                     "-c", "core.hooksPath=NUL",
                     "push", "--porcelain", "origin", "HEAD",
                 ],

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import threading
 from pathlib import Path
@@ -10,6 +9,7 @@ from typing import IO
 
 from bridge_manager.config import AppConfig
 from bridge_manager.credentials import read_runtime_key
+from bridge_manager.environment import sanitized_environment
 from bridge_manager.profile import write_profile
 
 
@@ -48,10 +48,9 @@ class RuntimeManager:
             raise RuntimeError("No runtime API key is stored in Windows Credential Manager.")
 
         write_profile(self.config, self.profile_path)
-        environment = os.environ.copy()
+        environment = sanitized_environment()
         environment["CONTROL_PLANE_API_KEY"] = key
         environment["MCP_WORKSPACE_ROOT"] = self.config.workspace_root
-        environment.pop("OPENAI_ADMIN_KEY", None)
 
         return subprocess.run(
             [
@@ -87,10 +86,9 @@ class RuntimeManager:
             write_profile(self.config, self.profile_path)
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             self._log_handle = self.log_path.open("w", encoding="utf-8")
-            environment = os.environ.copy()
+            environment = sanitized_environment()
             environment["CONTROL_PLANE_API_KEY"] = key
             environment["MCP_WORKSPACE_ROOT"] = self.config.workspace_root
-            environment.pop("OPENAI_ADMIN_KEY", None)
 
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             try:

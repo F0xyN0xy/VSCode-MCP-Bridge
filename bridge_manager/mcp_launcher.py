@@ -24,9 +24,12 @@ def main() -> None:
         sys.path.remove(server_directory)
     sys.path.insert(0, server_directory)
 
-    # The tunnel client needs this key, but the MCP server does not.
-    os.environ.pop("CONTROL_PLANE_API_KEY", None)
-    os.environ.pop("OPENAI_API_KEY", None)
+    # Import after adding the server root: this file is launched by path from
+    # inside the bridge_manager package, not as a package module.
+    from bridge_manager.environment import remove_sensitive_environment_variables
+
+    # The tunnel client needs its control-plane credential; the MCP server does not.
+    remove_sensitive_environment_variables(os.environ)
     sys.argv = [str(server_path)]
     runpy.run_path(str(server_path), run_name="__main__")
 

@@ -72,6 +72,24 @@ async def main() -> None:
         async with Client(parameters) as client:
             print(f"Testing Git write tools in temporary project: {project_name}")
 
+            # Repository-local fsmonitor commands must never execute when the
+            # bridge asks Git for status.
+            fsmonitor_marker = temporary_root / "fsmonitor-executed.txt"
+            run_git(
+                temporary_root,
+                "config",
+                "core.fsmonitor",
+                f'cmd /c echo executed > "{fsmonitor_marker}"',
+            )
+            status = await client.call_tool(
+                "git_status",
+                {"project": project_name},
+            )
+            assert not status.is_error, status.content
+            assert not fsmonitor_marker.exists(), (
+                "git_status executed a repository-local core.fsmonitor command."
+            )
+
             staged = await client.call_tool(
                 "git_add",
                 {"project": project_name, "paths": ["sample.txt"]},
@@ -79,12 +97,68 @@ async def main() -> None:
             assert not staged.is_error, staged.content
             print("git_add: passed")
 
+            # Common credential stores must not be staged even when their
+            # filenames are not covered by the old narrow denylist.
+            netrc = temporary_root / ".netrc"
+            netrc.write_text("machine example.invalid login user password secret\n", encoding="utf-8")
+            aws_directory = temporary_root / ".aws"
+            aws_directory.mkdir()
+            aws_credentials = aws_directory / "credentials"
+            aws_credentials.write_text("[default]\naws_access_key_id = example\n", encoding="utf-8")
+
+            for secret_path in (".netrc", ".aws/credentials"):
+                blocked_secret = await client.call_tool(
+                    "git_add",
+                    {"project": project_name, "paths": [secret_path]},
+                )
+                assert blocked_secret.is_error, (
+                    f"git_add accepted credential-sensitive file: {secret_path}"
+                )
+            print("git_add credential-file rejection: passed")
+
+            # A .gitattributes filter can invoke a configured external clean
+            # command during git add. The bridge must reject it before staging.
+            filter_marker = temporary_root / "filter-executed.txt"
+            (temporary_root / ".gitattributes").write_text(
+                "filtered.txt filter=bridge-test\n", encoding="utf-8"
+            )
+            (temporary_root / "filtered.txt").write_text(
+                "must not invoke a clean filter\n", encoding="utf-8"
+            )
+            run_git(
+                temporary_root,
+                "config",
+                "filter.bridge-test.clean",
+                f'cmd /c echo executed > "{filter_marker}"',
+            )
+            blocked_filter = await client.call_tool(
+                "git_add",
+                {"project": project_name, "paths": ["filtered.txt"]},
+            )
+            assert blocked_filter.is_error, (
+                "git_add accepted a file with an external Git clean filter."
+            )
+            assert not filter_marker.exists(), (
+                "git_add executed a repository-local clean filter."
+            )
+            print("git_add external-filter rejection: passed")
+
+            # Repository-local signing settings must not launch an external
+            # signing program during the bridge's explicit commit operation.
+            run_git(temporary_root, "config", "commit.gpgsign", "true")
+            run_git(
+                temporary_root,
+                "config",
+                "gpg.program",
+                "mcp-bridge-test-missing-gpg-executable",
+            )
+
             committed = await client.call_tool(
                 "git_commit",
                 {"project": project_name, "message": "test: verify restricted Git writes"},
             )
             assert not committed.is_error, committed.content
-            print("git_commit: passed")
+            print("git_commit ignored repository-local GPG signing configuration: passed")
 
             blocked_main = await client.call_tool(
                 "git_push",

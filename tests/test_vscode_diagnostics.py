@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -92,6 +93,40 @@ class DiagnosticsTests(unittest.TestCase):
             vscode_diagnostics.get_vscode_diagnostics(
                 lambda _name: self.project_root, "Demo", severity="critical"
             )
+
+    @unittest.skipUnless(os.name == "nt", "Windows junctions are Windows-only.")
+    def test_junctioned_diagnostics_directory_is_rejected(self):
+        external = self.root / "external-diagnostics"
+        external.mkdir()
+        self.diagnostics_dir.rmdir()
+
+        created = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(self.diagnostics_dir), str(external)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if created.returncode != 0:
+            self.diagnostics_dir.mkdir()
+            self.skipTest(
+                "Could not create a diagnostics-directory junction: "
+                f"{created.stderr or created.stdout}"
+            )
+
+        try:
+            (external / "Demo.json").write_text(
+                json.dumps({
+                    "workspace": str(self.project_root),
+                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "diagnostics": [],
+                }),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "junctions"):
+                vscode_diagnostics._load_snapshot("Demo", self.project_root)
+        finally:
+            self.diagnostics_dir.rmdir()
+            self.diagnostics_dir.mkdir()
 
     def test_invalid_json_is_rejected(self):
         (self.diagnostics_dir / "Demo.json").write_text("{broken", encoding="utf-8")

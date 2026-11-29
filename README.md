@@ -4,7 +4,7 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
-![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational)
+![Version 0.9.0](https://img.shields.io/badge/version-0.9.0-informational)
 ![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 [![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
@@ -16,6 +16,7 @@ A local Model Context Protocol (MCP) server and Windows desktop manager for insp
 ## Contents
 
 - [Features](#features)
+- [MCP client configuration](docs/CLIENTS.md)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Run locally](#run-locally)
@@ -93,6 +94,10 @@ python -m pip install -r requirements.txt
 If PowerShell blocks activation, use the Python executable inside `.venv` directly or follow your organization's approved PowerShell policy. Do not weaken machine-wide execution policy just for this project.
 
 Download the official tunnel-client from the release link shown in the manager. Keep the executable in a stable location and select it in the setup window.
+
+## MCP client configuration
+
+The MCP server can also be launched directly by MCP clients that support local stdio servers. See [the client configuration guide](docs/CLIENTS.md) for the generic server entry and current compatibility status. Compatibility is not claimed until tested against a specific client version.
 
 ## Enable VS Code diagnostics
 

@@ -4,11 +4,14 @@ import atexit
 import asyncio
 import os
 import shutil
+import subprocess
 import sys
 import uuid
 from pathlib import Path
 
 from mcp import Client, StdioServerParameters
+
+import server as bridge_server
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -251,6 +254,59 @@ async def main():
         )
         (fixture_root / "oversized.txt").write_bytes(b"x" * (1024 * 1024 + 1))
 
+        # Windows directory junctions are not reported by is_symlink().
+        # Ensure recursive scans never follow a junction outside the project.
+        junction_target = PROJECT_DIR.parent / f"mcp-junction-target-{uuid.uuid4().hex[:8]}"
+        junction_target.mkdir()
+        # Use a per-run marker so the text-search regression test cannot
+        # match its own source code while searching the outside target.
+        junction_secret = f"MCP_BRIDGE_JUNCTION_LEAK_{uuid.uuid4().hex}"
+        (junction_target / "junction-secret.txt").write_text(
+            junction_secret, encoding="utf-8"
+        )
+        junction_path = fixture_root / "outside-junction"
+        def cleanup_junction():
+            try:
+                junction_path.rmdir()
+            except OSError:
+                pass
+            shutil.rmtree(junction_target, ignore_errors=True)
+
+        atexit.register(cleanup_junction)
+        junction_result = subprocess.run(
+            [
+                "cmd", "/c", "mklink", "/J",
+                str(junction_path), str(junction_target),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert junction_result.returncode == 0, (
+            "Could not create a Windows directory junction for the security test: "
+            f"{junction_result.stderr or junction_result.stdout}"
+        )
+
+        # Capture the exact filesystem view in the parent test process.
+        # This distinguishes a walker failure from a subprocess mismatch.
+        junction_metadata = junction_path.lstat()
+        direct_junction_matches = [
+            str(path)
+            for path in bridge_server.iter_project_files(PROJECT_DIR)
+            if path.name == "junction-secret.txt"
+        ]
+        print(
+            "Junction diagnostics:",
+            {
+                "path": str(junction_path),
+                "file_attributes": getattr(junction_metadata, "st_file_attributes", None),
+                "mode": junction_metadata.st_mode,
+                "is_link_or_junction": bridge_server.is_link_or_junction(junction_path),
+                "direct_walker_matches": direct_junction_matches,
+                "workspace_root": str(bridge_server.WORKSPACE_ROOT),
+            },
+        )
+
         # 7. Read and verify the newly created file
         print("\nTesting read_file with the new file...")
 
@@ -294,6 +350,143 @@ async def main():
         assert test_directory in filename_text
 
         print("Filename search found the test file!")
+
+        # Junction targets must be excluded from recursive filename and text scans.
+        junction_filename_results = await client.call_tool(
+            "search_files",
+            {
+                "query": "junction-secret.txt",
+                "project": "VSCode-MCP-Bridge",
+                "max_results": 20,
+            },
+        )
+        assert not junction_filename_results.is_error, (
+            junction_filename_results.content
+        )
+        junction_payload = junction_filename_results.structured_content
+        if not isinstance(junction_payload, dict):
+            import json
+
+            junction_text = next(
+                (
+                    item.text
+                    for item in junction_filename_results.content
+                    if getattr(item, "type", None) == "text"
+                ),
+                "{}",
+            )
+            junction_payload = json.loads(junction_text)
+
+        assert isinstance(junction_payload, dict), (
+            f"Unexpected search_files response: {junction_payload!r}"
+        )
+        assert "junction-secret.txt" not in {
+            str(item.get("path", ""))
+            for item in junction_payload.get("results", [])
+            if isinstance(item, dict)
+        }, (
+            "search_files returned the external junction target: "
+            f"{junction_payload.get('results', [])!r}"
+        )
+
+        junction_text_results = await client.call_tool(
+            "search_text",
+            {
+                "query": junction_secret,
+                "project": "VSCode-MCP-Bridge",
+                "case_sensitive": True,
+                "max_results": 20,
+            },
+        )
+        assert not junction_text_results.is_error, junction_text_results.content
+        junction_text_payload = junction_text_results.structured_content
+        if not isinstance(junction_text_payload, dict):
+            import json
+
+            junction_text_response = next(
+                (
+                    item.text
+                    for item in junction_text_results.content
+                    if getattr(item, "type", None) == "text"
+                ),
+                "{}",
+            )
+            junction_text_payload = json.loads(junction_text_response)
+
+        assert isinstance(junction_text_payload, dict), (
+            f"Unexpected search_text response: {junction_text_payload!r}"
+        )
+        junction_text_matches = junction_text_payload.get("results", [])
+        assert not any(
+            isinstance(item, dict)
+            and junction_secret in str(item.get("snippet", ""))
+            for item in junction_text_matches
+        ), (
+            "search_text returned content from the external junction target: "
+            f"{junction_text_matches!r}"
+        )
+
+        # Direct access and the two directory-listing tools must reject or
+        # omit the junction itself, not just avoid traversing it in searches.
+        junction_read = await client.call_tool(
+            "read_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": f"{test_directory}/outside-junction/junction-secret.txt",
+            },
+        )
+        assert junction_read.is_error, "read_file followed an external directory junction"
+
+        junction_write = await client.call_tool(
+            "write_file",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": f"{test_directory}/outside-junction/should-not-exist.txt",
+                "content": "This must not escape the project.",
+            },
+        )
+        assert junction_write.is_error, (
+            "write_file followed an external directory junction."
+        )
+
+        junction_create = await client.call_tool(
+            "create_directory",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "path": f"{test_directory}/outside-junction/should-not-exist",
+            },
+        )
+        assert junction_create.is_error, (
+            "create_directory followed an external directory junction."
+        )
+
+        junction_listing = await client.call_tool(
+            "list_files",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "subpath": test_directory,
+                "max_depth": 2,
+            },
+        )
+        assert not junction_listing.is_error, junction_listing.content
+        assert "outside-junction" not in str(
+            junction_listing.structured_content or junction_listing.content
+        ), "list_files exposed a directory junction"
+
+        junction_tree = await client.call_tool(
+            "get_project_tree",
+            {
+                "project": "VSCode-MCP-Bridge",
+                "subpath": test_directory,
+                "max_depth": 2,
+            },
+        )
+        assert not junction_tree.is_error, junction_tree.content
+        assert "outside-junction" not in str(
+            junction_tree.structured_content or junction_tree.content
+        ), "get_project_tree exposed a directory junction"
+
+        print("Directory-junction traversal protections passed!")
 
         limited_filename_results = await client.call_tool(
             "search_files",

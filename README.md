@@ -25,6 +25,7 @@ A local Model Context Protocol (MCP) server and Windows desktop manager for insp
 - [Security](#security)
 - [Contributing](#contributing)
 - [Code of conduct](#code-of-conduct)
+- [License](#license)
 - [Known limitations](#known-limitations)
 
 ## Features
@@ -117,7 +118,7 @@ Closing the manager window hides it in the notification area while the manager r
 
 ## Build the Windows manager
 
-The repository includes a PyInstaller one-folder build:
+The repository includes a PyInstaller one-folder developer build and a portable Windows package builder:
 
 ```powershell
 .\build.ps1
@@ -131,7 +132,7 @@ dist\VSCodeMCPBridge\VSCodeMCPBridge.exe
 
 The build script creates or reuses `.venv`, installs `build-requirements.txt`, and runs PyInstaller. Distribute the complete `dist\VSCodeMCPBridge` folder, not only the executable.
 
-**Packaging limitation:** this build packages the desktop manager and its UI dependencies. It does not yet bundle the MCP Python environment, the project server source, or the OpenAI tunnel-client executable. The manager therefore still needs those components installed or downloaded separately and selected in its setup window. The build is not yet a standalone installer.
+**Packaging limitation:** this build packages the desktop manager and its UI dependencies. It does not yet bundle the MCP Python environment, the project server source, or the OpenAI tunnel-client executable. The manager therefore still needs those components installed or downloaded separately and selected in its setup window. The portable release builder is `package-windows.ps1`. It assembles the manager, an embedded Python runtime, the MCP server files, and the official OpenAI tunnel-client archive into an architecture-labelled ZIP. Example: `VSCodeMCPBridge-0.9.0-windows-amd64.zip`. The package builder currently targets Windows amd64 for automated releases; ARM64 is an opt-in local build and must run on native ARM64 Windows. Review the included third-party notices and verify the resulting package on a clean Windows machine before publishing it.
 
 ## Run integration tests
 
@@ -183,6 +184,10 @@ Contributions, bug reports, documentation improvements, and security-minded code
 ## Code of conduct
 
 Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). The project aims to maintain a respectful, constructive environment for everyone.
+
+## License
+
+The main VS Code MCP Bridge project is licensed under the [MIT License](LICENSE). The companion VS Code extension is separately marked MIT-licensed in `vscode-extension/LICENSE` and its Marketplace manifest. Bundled third-party components retain their own licenses and notices; the MIT license does not relicense those components.
 
 ## Known limitations
 

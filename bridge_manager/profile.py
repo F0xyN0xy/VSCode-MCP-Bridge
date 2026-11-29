@@ -11,12 +11,18 @@ from bridge_manager.config import AppConfig
 def build_profile(config: AppConfig) -> str:
     """Return a tunnel-client YAML profile with Windows-safe command paths.
 
-    The tunnel-client parses stdio commands as command strings. Forward slashes
-    avoid Windows backslashes being treated as shell escapes by that parser.
-    The runtime API key is resolved from the tunnel-client process environment.
+    The launcher lives beside the packaged server tree. This works for both
+    source checkouts and portable distributions without relying on the
+    manager's PyInstaller extraction directory.
     """
     config.validate()
-    launcher = Path(__file__).with_name("mcp_launcher.py")
+    server_directory = Path(config.server_path).resolve().parent
+    launcher = server_directory / "bridge_manager" / "mcp_launcher.py"
+    if not launcher.is_file():
+        # Source-mode compatibility: the launcher is in the repository's
+        # bridge_manager package while server.py is at the repository root.
+        launcher = Path(__file__).with_name("mcp_launcher.py")
+
     command_parts = (
         Path(config.python_executable).as_posix(),
         launcher.resolve().as_posix(),

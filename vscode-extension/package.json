@@ -40,5 +40,6 @@
         "title": "VS Code MCP Bridge: Refresh Diagnostics Snapshot"
       }
     ]
-  }
+  },
+  "license": "MIT"
 }

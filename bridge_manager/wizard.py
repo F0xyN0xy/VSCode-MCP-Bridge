@@ -57,10 +57,12 @@ class SetupWizard:
         root.configure(background=self.BG)
         root.protocol("WM_DELETE_WINDOW", self._on_close)
 
-        self.project_root = Path(__file__).resolve().parents[1]
+        self.project_root = self._distribution_root()
         self.runtime: RuntimeManager | None = None
         self.tray: TrayController | None = None
         self._closing = False
+        self._tray_error: str | None = None
+        self._tray_error_notified = False
         self._doctor_running = False
         self._start_pending = False
         self._stop_pending = False
@@ -69,11 +71,17 @@ class SetupWizard:
         self.tunnel_id = tk.StringVar()
         self.runtime_key = tk.StringVar()
         self.workspace_root = tk.StringVar(value=str(self._default_workspace_path()))
-        self.server_path = tk.StringVar(value=str(self.project_root / "server.py"))
+        bundled_server = self.project_root / "server" / "server.py"
+        default_server = bundled_server if bundled_server.is_file() else self.project_root / "server.py"
+        self.server_path = tk.StringVar(value=str(default_server))
         self.python_path = tk.StringVar(value=self._default_python_path())
-        self.tunnel_client_path = tk.StringVar(
-            value=str(self.project_root / "tunnel-client" / "tunnel-client.exe")
+        bundled_tunnel = self.project_root / "tunnel-client.exe"
+        default_tunnel = (
+            bundled_tunnel
+            if bundled_tunnel.is_file()
+            else self.project_root / "tunnel-client" / "tunnel-client.exe"
         )
+        self.tunnel_client_path = tk.StringVar(value=str(default_tunnel))
         self.profile_name = tk.StringVar(value="local-stdio")
         self.start_with_windows = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Configure your tunnel, then start the connection.")
@@ -86,7 +94,15 @@ class SetupWizard:
         self._build_styles()
         self._build()
         self._load_existing()
+        self._ensure_tray()
         self._schedule_status_refresh()
+
+    @staticmethod
+    def _distribution_root() -> Path:
+        """Locate the manager's adjacent distribution, not PyInstaller's temp dir."""
+        if getattr(sys, "frozen", False):
+            return Path(sys.executable).resolve().parent
+        return Path(__file__).resolve().parents[1]
 
     @staticmethod
     def _default_workspace_path() -> Path:
@@ -98,8 +114,10 @@ class SetupWizard:
         )
         return next((path for path in candidates if path.is_dir()), candidates[-1])
 
-    @staticmethod
-    def _default_python_path() -> str:
+    def _default_python_path(self) -> str:
+        bundled = self.project_root / "runtime" / "python.exe"
+        if bundled.is_file():
+            return str(bundled)
         if getattr(sys, "frozen", False):
             return shutil.which("python") or shutil.which("py") or ""
         return sys.executable
@@ -472,20 +490,51 @@ class SetupWizard:
             self.status.set("Tunnel-client process is running. Check each diagnostic above for actual readiness.")
         elif self.runtime is not None and self.runtime.exit_code is not None:
             self.status.set(f"Tunnel-client exited with code {self.runtime.exit_code}. Check the activity log.")
-        if self.tray is None and (self.project_root / "assets" / "app.ico").is_file():
-            self._start_tray()
-
     def _schedule_status_refresh(self) -> None:
         if not self._closing:
             self._refresh_status()
             self.root.after(1200, self._schedule_status_refresh)
 
-    def _start_tray(self) -> None:
+    def _tray_icon_path(self) -> Path | None:
+        """Find the icon in source, PyInstaller one-folder, or portable layout."""
+        candidates = (
+            self.project_root / "assets" / "app.ico",
+            self.project_root / "_internal" / "assets" / "app.ico",
+        )
+        return next((path for path in candidates if path.is_file()), None)
+
+    def _ensure_tray(self) -> None:
+        """Initialize tray support once and retain a useful error if it fails."""
+        if self.tray is not None:
+            return
+        icon_path = self._tray_icon_path()
+        if icon_path is None:
+            self._tray_error = (
+                "Notification-area icon was not found. The manager will remain "
+                "minimized on the taskbar when its window is closed."
+            )
+            self.status.set(self._tray_error)
+            return
         try:
-            self.tray = TrayController(self.project_root / "assets" / "app.ico", on_show=lambda: self._dispatch_ui(self._show_window), on_start=lambda: self._dispatch_ui(self._start_runtime), on_stop=lambda: self._dispatch_ui(self._stop_runtime), on_exit=lambda: self._dispatch_ui(self._exit))
-            self.tray.start()
-        except (RuntimeError, OSError):
+            tray = TrayController(
+                icon_path,
+                on_show=lambda: self._dispatch_ui(self._show_window),
+                on_start=lambda: self._dispatch_ui(self._start_runtime),
+                on_stop=lambda: self._dispatch_ui(self._stop_runtime),
+                on_exit=lambda: self._dispatch_ui(self._exit),
+            )
+            tray.start()
+            self.tray = tray
+            self._tray_error = None
+        except Exception as exc:
             self.tray = None
+            self._tray_error = f"Notification-area support could not start: {type(exc).__name__}: {exc}"
+            self.status.set(self._tray_error)
+
+    def _start_tray(self) -> None:
+        # Backwards-compatible entry point for callers; initialization is
+        # deliberately not retried on every dashboard refresh.
+        self._ensure_tray()
 
     def _dispatch_ui(self, callback: Callable[[], None]) -> None:
         self.root.after(0, callback)
@@ -499,8 +548,24 @@ class SetupWizard:
         if self.tray is not None:
             self.root.withdraw()
             self.status.set("Running in the notification area. Use the tray icon to reopen.")
-        else:
-            self._exit()
+            return
+
+        # Never terminate the tunnel just because optional tray support failed.
+        # Keep the application reachable through its normal taskbar button.
+        self.root.iconify()
+        if self._tray_error:
+            self.status.set(
+                f"{self._tray_error} The manager is still running in the taskbar."
+            )
+            if not self._tray_error_notified:
+                self._tray_error_notified = True
+                messagebox.showwarning(
+                    "Running in the background",
+                    f"{self._tray_error}\n\n"
+                    "The window has been minimized instead of closed. "
+                    "Use its taskbar button to reopen it. Choose Exit from "
+                    "the tray menu only when tray support is available.",
+                )
 
     def _copy_selected_log(self, _event=None):
         try:

@@ -26,16 +26,28 @@ jobs:
           architecture: x64
           cache: pip
           cache-dependency-path: requirements.txt
-      - name: Build and test
+      - name: Build, test, and package
         shell: pwsh
         run: |
           .\build.ps1
-          python -m compileall -q server.py git_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
-          python -m unittest discover -s tests -v
-          python test_server.py
-          python test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Manager build failed." }
+
+          $python = Join-Path $PWD ".venv\Scripts\python.exe"
+          if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
+          $env:MCP_WORKSPACE_ROOT = Split-Path -Parent $PWD
+
+          & $python -m compileall -q server.py git_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
+          & $python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
+          & $python test_server.py
+          if ($LASTEXITCODE -ne 0) { throw "MCP server integration tests failed." }
+          & $python test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
+
           $version = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}".TrimStart("v") } else { "0.9.0-dev" }
           .\package-windows.ps1 -Architecture amd64 -Version $version
+          if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
       - name: Upload release asset
         if: github.event_name == 'release'
         env:
@@ -43,12 +55,72 @@ jobs:
         shell: pwsh
         run: |
           $assets = Get-ChildItem dist\release\VSCodeMCPBridge-*-windows-amd64.zip*
+          if (-not $assets) { throw "AMD64 ZIP and checksum were not produced." }
           gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "AMD64 release asset upload failed." }
       - name: Upload workflow artifacts
         if: github.event_name != 'release'
         uses: actions/upload-artifact@v4
         with:
           name: VSCodeMCPBridge-windows-amd64
+          path: |
+            dist/release/*.zip
+            dist/release/*.sha256
+          if-no-files-found: error
+
+  windows-arm64:
+    name: Windows ARM64 portable ZIP
+    # Standard Windows ARM64 hosted runners are free for public repositories.
+    # This job is intentionally skipped while the repository remains private.
+    if: github.event.repository.visibility == 'public'
+    runs-on: windows-11-arm
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Build, test, and package
+        shell: pwsh
+        run: |
+          .\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Manager build failed." }
+
+          $python = Join-Path $PWD ".venv\Scripts\python.exe"
+          if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
+          $env:MCP_WORKSPACE_ROOT = Split-Path -Parent $PWD
+
+          & $python -m compileall -q server.py git_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
+          & $python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
+          & $python test_server.py
+          if ($LASTEXITCODE -ne 0) { throw "MCP server integration tests failed." }
+          & $python test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
+
+          $version = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}".TrimStart("v") } else { "0.9.0-dev" }
+          .\package-windows.ps1 -Architecture arm64 -Version $version
+          if ($LASTEXITCODE -ne 0) { throw "ARM64 portable packaging failed." }
+      - name: Upload release asset
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $assets = Get-ChildItem dist\release\VSCodeMCPBridge-*-windows-arm64.zip*
+          if (-not $assets) { throw "ARM64 ZIP and checksum were not produced." }
+          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "ARM64 release asset upload failed." }
+      - name: Upload workflow artifacts
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VSCodeMCPBridge-windows-arm64
           path: |
             dist/release/*.zip
             dist/release/*.sha256

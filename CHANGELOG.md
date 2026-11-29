@@ -17,6 +17,8 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 - Clarify transport boundaries, encryption limitations, and the absence of application-level end-to-end encryption in the security documentation.
 - Update the portable Windows release workflow and package version for the 0.10.0 release.
 - Isolate the embedded Python runtime from Windows user-site packages and fail packaging when its dependency check is not clean.
+- Provision static ARM64 OpenSSL in the native Windows ARM64 release job so current `cryptography` releases can be built from source without relying on discontinued ARM64 wheels.
+- Allow a manual release-workflow run to target an existing release tag and upload both architecture packages there.
 
 ### Security
 - Document that workspace path checks are not an OS-level sandbox and that the external tunnel component has not been independently audited by this project.

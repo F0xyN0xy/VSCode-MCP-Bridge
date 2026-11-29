@@ -27,7 +27,7 @@ node --check vscode-extension/extension.js
 
 The isolated stdio E2E test launches a separate MCP server process with a temporary workspace. It checks MCP startup and tool discovery, project creation and listing, nested directory/file creation and read-back, rejection of duplicate and unsafe project names, path traversal rejection, and client-context shutdown. It does not start the desktop manager, connect the external tunnel, or validate a remote AI client.
 
-The update-module unit tests cover version parsing, release-asset selection, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or exercise the Windows folder-swap helper. The update module is not connected to the manager UI because this GitHub repository is private; an unauthenticated portable client cannot access its release metadata or assets.
+The update-module unit tests cover version parsing, release-asset selection, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or exercise the Windows folder-swap helper. The updater groundwork is not connected to startup or the manager UI, so these tests do not establish that automatic updates are available.
 
 ## 3. Editor diagnostics and static checks
 
@@ -80,7 +80,7 @@ The package script downloads the pinned embeddable Python runtime and tunnel-cli
 8. Repeat the manual desktop and tunnel acceptance steps.
 9. Record any missing dependency, setup prompt, architecture issue, or shutdown failure.
 
-ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. Do not claim ARM64 support from a successful x64 build.
+ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The ARM64 release job first builds static OpenSSL with the repository's `.github/vcpkg-triplets/arm64-windows-static-md.cmake` overlay and exports `VCPKG_ROOT`, `VCPKGRS_TRIPLET`, `OPENSSL_DIR`, and `OPENSSL_STATIC` for both dependency-installation phases (`build.ps1` and `package-windows.ps1`). Static linking keeps the resulting cryptography extension from requiring separate OpenSSL DLLs in the portable ZIP. Do not claim ARM64 support from a successful x64 build; the native ARM64 job and a clean-device package smoke test must pass.
 
 ## 7. Encryption and privacy review
 
@@ -107,6 +107,6 @@ The following results were reported from the Windows development machine for the
 
 The portable package's first dependency installation exposed a Python user-site isolation issue: the embeddable interpreter was importing packages from `%APPDATA%\Python\Python312\site-packages`. The package builder and MCP launch profile were updated to use `-s`. The subsequent rebuild reported `No broken requirements found`, and the embedded interpreter's search paths no longer included the user-site directory. Do not uninstall unrelated packages from the user's global Python installation.
 
-Automatic update installation is not enabled. The GitHub repository is private, so an unauthenticated portable client cannot read its release metadata or assets. Do not claim automatic update support until a public release feed or a deliberately authenticated design is selected and tested.
+Automatic update installation is not enabled. The updater groundwork is not connected to startup or the manager UI. Do not claim automatic update support until release discovery, asset trust and verification, installation, rollback, and clean-device testing are implemented.
 
 Before publishing v0.10.0, rerun the complete command list in section 2 after all release-candidate edits. Then verify the final GitHub release ZIP checksum and repeat the extracted-package smoke test against the exact artifact attached to the release. Do not treat the developer build or a locally generated ZIP as proof that the published release artifact is correct.

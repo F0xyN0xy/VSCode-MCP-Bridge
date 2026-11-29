@@ -139,7 +139,7 @@ dist\VSCodeMCPBridge\VSCodeMCPBridge.exe
 
 The build script creates or reuses `.venv`, installs `build-requirements.txt`, and runs PyInstaller. Distribute the complete `dist\VSCodeMCPBridge` folder, not only the executable.
 
-The PyInstaller developer build packages the desktop manager and its UI dependencies. It does not bundle the MCP Python environment, project server source, or tunnel-client executable; select those components in the setup window when running this developer build. The separate portable release builder, `package-windows.ps1`, assembles the manager, an embedded Python runtime, the MCP server files, and the official OpenAI tunnel-client archive into an architecture-labelled ZIP. For v0.10.0, the expected AMD64 filename is `VSCodeMCPBridge-0.10.0-windows-amd64.zip`. The GitHub Actions release workflow runs compilation, unit tests, and integration tests before packaging. Review the included third-party notices and verify each package on a clean matching-architecture Windows machine before publishing it.
+The PyInstaller developer build packages the desktop manager and its UI dependencies. It does not bundle the MCP Python environment, project server source, or tunnel-client executable; select those components in the setup window when running this developer build. The separate portable release builder, `package-windows.ps1`, assembles the manager, an embedded Python runtime, the MCP server files, and the official OpenAI tunnel-client archive into an architecture-labelled ZIP. For v0.10.0, the expected AMD64 filename is `VSCodeMCPBridge-0.10.0-windows-amd64.zip`. The GitHub Actions release workflow runs compilation, unit tests, and integration tests before packaging. Its native ARM64 job provisions static ARM64 OpenSSL with vcpkg because current `cryptography` releases no longer publish Windows ARM64 wheels; static linking avoids adding OpenSSL DLLs to the portable ZIP. To rebuild both architectures and attach them to an existing release, manually run **Package Windows release** and supply that release's tag (for example, `v0.10.0`) in the `release_tag` input. Leave the input empty to download the builds as workflow artifacts instead. Review the included third-party notices and verify each package on a clean matching-architecture Windows machine before publishing it.
 
 ## Run integration tests
 
@@ -203,7 +203,7 @@ The main VS Code MCP Bridge project is licensed under the [MIT License](LICENSE)
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
 - The current PyInstaller output is a manager-only one-folder build; Python, the MCP server source/environment, and tunnel-client are separate prerequisites.
-- Automatic update installation is not enabled yet because this GitHub repository is private. A public release feed or a deliberate authenticated update design is required before startup checks can work for portable users.
+- Automatic update installation is not enabled yet. The updater groundwork is not connected to startup or the manager UI; a release feed, trust model, and end-to-end update validation are still required before startup checks can work for portable users.
 - Tray support depends on pystray and Pillow and may be unavailable in unusual Windows desktop environments.
 - Startup registration is per-user and depends on the manager executable or source checkout remaining at the same path.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.

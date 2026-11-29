@@ -67,6 +67,7 @@ class SetupWizard:
         self._doctor_running = False
         self._start_pending = False
         self._stop_pending = False
+        self._restart_pending = False
         self._last_log_size = -1
 
         self.tunnel_id = tk.StringVar()
@@ -199,10 +200,15 @@ class SetupWizard:
         self.start_button.pack(side="left", padx=(0, 8))
         self.stop_button = ttk.Button(actions, text="■  Stop tunnel", command=self._stop_runtime, state="disabled")
         self.stop_button.pack(side="left", padx=(0, 8))
-        ttk.Button(actions, text="Run diagnostics", command=self._save_and_test).pack(side="left", padx=(0, 8))
-        ttk.Button(actions, text="Open log file", command=self._open_log).pack(side="left", padx=(0, 8))
-        ttk.Button(actions, text="Copy log", command=self._copy_log).pack(side="left", padx=(0, 8))
-        self.report_button = ttk.Button(actions, text="Report issue on GitHub", command=self._report_issue, state="disabled")
+        self.restart_button = ttk.Button(actions, text="↻  Restart MCP server", command=self._restart_runtime, state="disabled")
+        self.restart_button.pack(side="left", padx=(0, 8))
+        ttk.Button(actions, text="Run diagnostics", command=self._save_and_test).pack(side="left")
+
+        utility_actions = ttk.Frame(self.dashboard)
+        utility_actions.pack(fill="x", pady=(0, 14))
+        ttk.Button(utility_actions, text="Open log file", command=self._open_log).pack(side="left", padx=(0, 8))
+        ttk.Button(utility_actions, text="Copy log", command=self._copy_log).pack(side="left", padx=(0, 8))
+        self.report_button = ttk.Button(utility_actions, text="Report issue on GitHub", command=self._report_issue, state="disabled")
         self.report_button.pack(side="left")
 
         log_panel = ttk.Frame(self.dashboard, style="Panel.TFrame", padding=12)
@@ -327,7 +333,7 @@ class SetupWizard:
 
     def _save_and_test(self) -> None:
         config = self._save()
-        if config is None or self._doctor_running or self._start_pending or self._stop_pending:
+        if config is None or self._doctor_running or self._start_pending or self._stop_pending or self._restart_pending:
             return
         self._doctor_running = True
         self.status.set("Running local tunnel diagnostics…")
@@ -352,7 +358,7 @@ class SetupWizard:
         self._refresh_status()
 
     def _start_runtime(self) -> None:
-        if self._doctor_running or self._start_pending or self._stop_pending:
+        if self._doctor_running or self._start_pending or self._stop_pending or self._restart_pending:
             return
         config = self._save()
         if config is None:
@@ -376,7 +382,7 @@ class SetupWizard:
         self._refresh_status()
 
     def _stop_runtime(self) -> None:
-        if self.runtime is None or self._stop_pending or self._start_pending:
+        if self.runtime is None or self._stop_pending or self._start_pending or self._restart_pending:
             return
         self._stop_pending = True
         self.status.set("Stopping tunnel-client…")
@@ -397,6 +403,44 @@ class SetupWizard:
     def _finish_stop(self, success: bool, message: str) -> None:
         self._stop_pending = False
         self.status.set(message if success else f"Could not stop: {message}")
+        self._refresh_status()
+
+    def _restart_runtime(self) -> None:
+        if (
+            self.runtime is None
+            or not self.runtime.is_running
+            or self._doctor_running
+            or self._start_pending
+            or self._stop_pending
+            or self._restart_pending
+        ):
+            return
+        config = self._save()
+        if config is None:
+            return
+        self._restart_pending = True
+        self.status.set("Restarting the MCP tunnel session…")
+        self._refresh_status()
+        threading.Thread(
+            target=self._restart_worker, args=(config,), daemon=True
+        ).start()
+
+    def _restart_worker(self, config: AppConfig) -> None:
+        try:
+            runtime = self._runtime_manager(config)
+            runtime.stop()
+            runtime.start()
+            result = (
+                True,
+                "Tunnel session restarted. The tunnel-client should relaunch its managed MCP stdio process; verify the MCP client reconnects.",
+            )
+        except Exception as exc:
+            result = (False, str(exc))
+        self.root.after(0, lambda: self._finish_restart(*result))
+
+    def _finish_restart(self, success: bool, message: str) -> None:
+        self._restart_pending = False
+        self.status.set(message if success else f"Could not restart MCP session: {message}")
         self._refresh_status()
 
     def _read_log_tail(self, limit: int = 250) -> list[str]:
@@ -475,9 +519,10 @@ class SetupWizard:
 
     def _refresh_status(self) -> None:
         running = self.runtime is not None and self.runtime.is_running
-        busy = self._doctor_running or self._start_pending or self._stop_pending
+        busy = self._doctor_running or self._start_pending or self._stop_pending or self._restart_pending
         self.start_button.configure(state="disabled" if running or busy else "normal")
         self.stop_button.configure(state="normal" if running and not busy else "disabled")
+        self.restart_button.configure(state="normal" if running and not busy else "disabled")
         lines = self._read_log_tail()
         self._refresh_diagnostics(lines)
         self._refresh_log_view(lines)

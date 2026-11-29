@@ -48,9 +48,11 @@ server = MCPServer(
         "Development workspace bridge. "
         "All paths must remain inside Documents/Coding. "
         "Only direct child project directories are accessible. "
+        "The create_project tool may create a new direct child project directory. "
         "Generated directories, symbolic links, junctions, and credential-sensitive "
-        "files are excluded. Write operations are restricted to project "
-        "directories. Never attempt to access files outside this workspace."
+        "files are excluded. Write operations are restricted to the workspace root "
+        "or selected project directories. Never attempt to access files outside "
+        "this workspace."
     ),
 )
 
@@ -395,6 +397,57 @@ def validate_result_limit(max_results: int) -> None:
 # ---------------------------------------------------------------------------
 # Existing tools
 # ---------------------------------------------------------------------------
+
+def validate_project_name(name: str) -> str:
+    """Validate a portable, single-component project directory name."""
+    if not isinstance(name, str) or not name or name != name.strip():
+        raise ValueError("Project name cannot be empty or have surrounding whitespace.")
+    if name in {".", ".."} or name.startswith("."):
+        raise ValueError("Project name cannot be a dot path or hidden directory.")
+    if len(name) > 100:
+        raise ValueError("Project name must be 100 characters or fewer.")
+    invalid_characters = '<>:"/\\|?*'
+    if any(ord(character) < 32 or character in invalid_characters for character in name):
+        raise ValueError("Project name contains characters that are not valid in Windows folder names.")
+    if name.endswith((".", " ")):
+        raise ValueError("Project name cannot end with a dot or space.")
+    device_name = name.split(".", 1)[0].upper()
+    reserved_names = {"CON", "PRN", "AUX", "NUL"}
+    reserved_names.update(f"COM{number}" for number in range(1, 10))
+    reserved_names.update(f"LPT{number}" for number in range(1, 10))
+    if device_name in reserved_names:
+        raise ValueError("Project name is a reserved Windows device name.")
+    return name
+
+
+@server.tool()
+def create_project(name: str) -> dict[str, str]:
+    """Create a new project directory directly inside the configured workspace root."""
+    name = validate_project_name(name)
+    target = WORKSPACE_ROOT / name
+
+    if is_link_or_junction(target):
+        raise ValueError("Project directories cannot be symbolic links or junctions.")
+    if target.exists():
+        raise FileExistsError("A project with that name already exists.")
+
+    target.mkdir()
+
+    # Verify the resulting directory remains a direct child of the configured
+    # workspace. Do not follow a reparse point if the directory changed during
+    # creation.
+    if is_link_or_junction(target):
+        raise ValueError("The new project directory was replaced by a link or junction.")
+    created = target.resolve(strict=True)
+    if created.parent != WORKSPACE_ROOT or not created.is_dir():
+        raise ValueError("The new project directory is outside the permitted workspace.")
+
+    return {
+        "status": "created",
+        "name": name,
+        "path": str(created),
+    }
+
 
 @server.tool()
 def list_projects() -> list[dict[str, str]]:

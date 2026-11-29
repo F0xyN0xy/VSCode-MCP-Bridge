@@ -40,6 +40,7 @@ class TunnelProfileTests(unittest.TestCase):
         self.assertIn("channel: main", profile)
         self.assertIn("server.py", profile)
         self.assertIn("mcp_launcher.py", profile)
+        self.assertIn('\\"-s\\"', profile)
         self.assertIn("listen_addr: 127.0.0.1:0", profile)
 
     def test_profile_quotes_paths_with_spaces(self):

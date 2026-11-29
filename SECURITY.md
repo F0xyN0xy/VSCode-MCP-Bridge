@@ -27,4 +27,19 @@ Current safeguards include workspace path restrictions, symbolic-link/junction/r
 
 These safeguards reduce risk but do not provide an OS-level sandbox. Filesystem race conditions and risks from a compromised local account, MCP client, Python environment, tunnel, or host remain relevant.
 
-Do not expose the server or tunnel endpoint to untrusted networks. Keep credentials outside the repository and use least-privilege account permissions.
+## Transport, encryption, and trust boundaries
+
+- The local MCP server currently communicates with a locally launched MCP client over stdio. This project does not add a separate encryption layer to that local process pipe.
+- Remote connectivity is provided by an external tunnel-client component. The bridge repository does not independently audit that provider's infrastructure, payload visibility, retention, or cryptographic implementation.
+- Do not interpret HTTPS transport encryption as proof of end-to-end encryption. TLS protects a connection between its endpoints; it does not, by itself, prove that an intermediary or service operating an endpoint cannot access application payloads.
+- **Application-level end-to-end encryption is not implemented by this project.** The bridge must not be described as E2EE until a design and implementation have been independently reviewed and tested.
+- Before changing remote transport, document the complete data path: MCP client, tunnel client, relay/control plane, local tunnel endpoint, and MCP server. Identify which component can read tool names, arguments, results, file contents, logs, and credentials.
+- A future first-party E2EE design must use established cryptographic protocols and reviewed libraries, authenticated device pairing, secure key storage, key rotation and revocation, replay protection, and a documented recovery model. Do not implement custom cryptographic primitives.
+
+## Operational guidance
+
+- Do not expose the server or tunnel endpoint to untrusted networks.
+- Keep credentials outside the repository and use least-privilege account permissions.
+- Never paste API keys, access tokens, or credential-bearing logs into issues or chats.
+- Review proposed file changes and Git operations before allowing them to affect important projects.
+- Use the restricted workspace root; do not grant the bridge arbitrary filesystem access.

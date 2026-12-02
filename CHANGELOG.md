@@ -11,6 +11,10 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 - Add a dashboard action to restart the tunnel session and its managed MCP stdio process.
 - Add isolated update metadata, checksum, and archive-validation groundwork; automatic update checks remain disabled until a usable release feed is available.
 
+### Added
+- Publish explicit boolean MCP behavior annotations and display titles for all 20 tools.
+- Add a stdio regression test that verifies all four annotation hints are present and correctly typed on every discovered tool.
+
 ### Improved
 - Validate project names against Windows filesystem restrictions and reject hidden, reserved, duplicate, and unsafe names.
 - Expand workspace and Git integration test coverage and improve MCP content-block and diagnostics timestamp type handling.

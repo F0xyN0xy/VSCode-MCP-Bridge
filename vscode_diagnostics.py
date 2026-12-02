@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from mcp.types import ToolAnnotations
+
 MAX_DIAGNOSTICS_FILE_SIZE = 2 * 1024 * 1024
 MAX_DIAGNOSTIC_RESULTS = 200
 STALE_AFTER_SECONDS = 15 * 60
@@ -199,12 +201,28 @@ def get_vscode_diagnostic_summary(get_project, project: str) -> dict[str, Any]:
 def register_vscode_diagnostics_tools(server, get_project) -> None:
     """Register read-only VS Code diagnostics tools on the MCP server."""
 
-    @server.tool()
+    @server.tool(
+        title="Read VS Code diagnostics",
+        annotations=ToolAnnotations(
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+    )
     def vscode_diagnostics(project: str, severity: str = "all", max_results: int = 100) -> dict[str, Any]:
         """Read VS Code Problems for a project, filtered by error, warning, information, hint, or all."""
         return get_vscode_diagnostics(get_project, project, severity, max_results)
 
-    @server.tool()
+    @server.tool(
+        title="Summarize VS Code diagnostics",
+        annotations=ToolAnnotations(
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+    )
     def vscode_diagnostic_summary(project: str) -> dict[str, Any]:
         """Summarize VS Code Problems counts and snapshot freshness for a project."""
         return get_vscode_diagnostic_summary(get_project, project)

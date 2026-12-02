@@ -27,6 +27,10 @@ Current safeguards include workspace path restrictions, symbolic-link/junction/r
 
 These safeguards reduce risk but do not provide an OS-level sandbox. Filesystem race conditions and risks from a compromised local account, MCP client, Python environment, tunnel, or host remain relevant.
 
+## MCP tool annotations
+
+Every exposed tool publishes explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` values. In particular, `write_file` is marked potentially destructive because an explicit overwrite can replace existing file contents, and `git_push` is marked open-world because it updates a remote GitHub repository. These values are behavioral hints for MCP clients, not permissions or enforcement. A client may ignore them; the server's validation, workspace boundary checks, and Git allowlist remain the actual controls.
+
 ## Transport, encryption, and trust boundaries
 
 - The local MCP server currently communicates with a locally launched MCP client over stdio. This project does not add a separate encryption layer to that local process pipe.

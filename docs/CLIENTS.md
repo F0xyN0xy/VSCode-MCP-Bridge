@@ -31,6 +31,10 @@ This project does not claim that every MCP client has been tested. Compatibility
 | Cursor | Not verified here | Use its current documented MCP configuration format. |
 | Other MCP clients | Not verified here | Must support launching a local stdio MCP server or provide a compatible adapter. |
 
+## Tool titles and behavior hints
+
+The server publishes a display title and four explicit boolean MCP annotations for every tool: `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Compatible clients can use these hints to label actions or decide when to show confirmation UI. The hints describe expected behavior; they do not grant or deny access, and clients are free to ignore them. For example, `write_file` is marked potentially destructive because `overwrite=True` can replace existing content, while `git_push` is marked open-world because it changes a remote GitHub repository. The server's own path validation and Git restrictions remain in force regardless of client behavior.
+
 ## Security notes
 
 - Use a dedicated Python environment with the bridge's dependencies installed.

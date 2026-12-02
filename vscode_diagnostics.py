@@ -204,10 +204,10 @@ def register_vscode_diagnostics_tools(server, get_project) -> None:
     @server.tool(
         title="Read VS Code diagnostics",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def vscode_diagnostics(project: str, severity: str = "all", max_results: int = 100) -> dict[str, Any]:
@@ -217,10 +217,10 @@ def register_vscode_diagnostics_tools(server, get_project) -> None:
     @server.tool(
         title="Summarize VS Code diagnostics",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def vscode_diagnostic_summary(project: str) -> dict[str, Any]:

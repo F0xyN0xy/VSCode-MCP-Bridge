@@ -143,10 +143,10 @@ def register_git_tools(
     @server.tool(
         title="Git status",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def git_status(project: str) -> dict:
@@ -167,10 +167,10 @@ def register_git_tools(
     @server.tool(
         title="Git diff",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def git_diff(
@@ -209,10 +209,10 @@ def register_git_tools(
     @server.tool(
         title="Git commit history",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def git_log(project: str, max_count: int = 10) -> dict:
@@ -241,10 +241,10 @@ def register_git_tools(
     @server.tool(
         title="List Git branches",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def git_branch(project: str) -> dict:
@@ -270,10 +270,10 @@ def register_git_tools(
     @server.tool(
         title="Show Git commit",
         annotations=ToolAnnotations(
-            read_only_hint=true,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def git_show(
@@ -334,10 +334,10 @@ def register_git_tools(
     @server.tool(
         title="Stage Git files",
         annotations=ToolAnnotations(
-            read_only_hint=false,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=false,
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
         ),
     )
     def git_add(project: str, paths: list[str]) -> dict:
@@ -390,10 +390,10 @@ def register_git_tools(
     @server.tool(
         title="Create Git commit",
         annotations=ToolAnnotations(
-            read_only_hint=false,
-            destructive_hint=false,
-            idempotent_hint=false,
-            open_world_hint=false,
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
         ),
     )
     def git_commit(project: str, message: str) -> dict:
@@ -423,10 +423,10 @@ def register_git_tools(
     @server.tool(
         title="Push Git branch",
         annotations=ToolAnnotations(
-            read_only_hint=false,
-            destructive_hint=false,
-            idempotent_hint=true,
-            open_world_hint=true,
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=True,
         ),
     )
     def git_push(project: str) -> dict:

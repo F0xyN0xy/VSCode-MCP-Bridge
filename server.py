@@ -424,10 +424,10 @@ def validate_project_name(name: str) -> str:
 @server.tool(
     title="Create project",
     annotations=ToolAnnotations(
-        read_only_hint=false,
-        destructive_hint=false,
-        idempotent_hint=false,
-        open_world_hint=false,
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 def create_project(name: str) -> dict[str, str]:
@@ -461,10 +461,10 @@ def create_project(name: str) -> dict[str, str]:
 @server.tool(
     title="List projects",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def list_projects() -> list[dict[str, str]]:
@@ -479,10 +479,10 @@ def list_projects() -> list[dict[str, str]]:
 @server.tool(
     title="List project files",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def list_files(
@@ -581,10 +581,10 @@ def list_files(
 @server.tool(
     title="Read file",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def read_file(project: str, path: str) -> dict[str, str | int]:
@@ -628,10 +628,10 @@ def read_file(project: str, path: str) -> dict[str, str | int]:
 @server.tool(
     title="Create directory",
     annotations=ToolAnnotations(
-        read_only_hint=false,
-        destructive_hint=false,
-        idempotent_hint=false,
-        open_world_hint=false,
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
     ),
 )
 def create_directory(project: str, path: str) -> dict[str, str]:
@@ -655,10 +655,10 @@ def create_directory(project: str, path: str) -> dict[str, str]:
 @server.tool(
     title="Write file",
     annotations=ToolAnnotations(
-        read_only_hint=false,
-        destructive_hint=true,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def write_file(
@@ -734,10 +734,10 @@ def write_file(
 @server.tool(
     title="Search file names",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def search_files(
@@ -812,10 +812,10 @@ def search_files(
 @server.tool(
     title="Search file contents",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def search_text(
@@ -944,10 +944,10 @@ def search_text(
 @server.tool(
     title="Get project tree",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def get_project_tree(
@@ -1041,10 +1041,10 @@ def get_project_tree(
 @server.tool(
     title="Get file metadata",
     annotations=ToolAnnotations(
-        read_only_hint=true,
-        destructive_hint=false,
-        idempotent_hint=true,
-        open_world_hint=false,
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
     ),
 )
 def get_file_info(project: str, path: str) -> dict:

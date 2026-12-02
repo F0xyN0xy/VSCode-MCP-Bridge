@@ -27,6 +27,8 @@ node --check vscode-extension/extension.js
 
 The isolated stdio E2E test launches a separate MCP server process with a temporary workspace. It checks MCP startup and tool discovery, project creation and listing, nested directory/file creation and read-back, rejection of duplicate and unsafe project names, path traversal rejection, and client-context shutdown. It does not start the desktop manager, connect the external tunnel, or validate a remote AI client.
 
+The tool-annotation regression test also launches the real server over stdio in an isolated workspace. It verifies the complete 20-tool inventory, a display title for every tool, and explicit boolean values for `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Its expected classifications should be reviewed whenever a tool's behavior changes. These annotations are advisory client metadata, not security enforcement.
+
 The update-module unit tests cover version parsing, release-asset selection, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or exercise the Windows folder-swap helper. The updater groundwork is not connected to startup or the manager UI, so these tests do not establish that automatic updates are available.
 
 ## 3. Editor diagnostics and static checks

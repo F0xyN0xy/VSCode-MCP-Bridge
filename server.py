@@ -9,6 +9,7 @@ from pathlib import Path
 from bridge_manager import __version__
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 
 # ---------------------------------------------------------------------------
@@ -420,7 +421,15 @@ def validate_project_name(name: str) -> str:
     return name
 
 
-@server.tool()
+@server.tool(
+    title="Create project",
+    annotations=ToolAnnotations(
+        read_only_hint=false,
+        destructive_hint=false,
+        idempotent_hint=false,
+        open_world_hint=false,
+    ),
+)
 def create_project(name: str) -> dict[str, str]:
     """Create a new project directory directly inside the configured workspace root."""
     name = validate_project_name(name)
@@ -449,7 +458,15 @@ def create_project(name: str) -> dict[str, str]:
     }
 
 
-@server.tool()
+@server.tool(
+    title="List projects",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def list_projects() -> list[dict[str, str]]:
     """List project directories directly inside Documents/Coding."""
 
@@ -459,7 +476,15 @@ def list_projects() -> list[dict[str, str]]:
     ]
 
 
-@server.tool()
+@server.tool(
+    title="List project files",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def list_files(
     project: str,
     subpath: str = ".",
@@ -553,7 +578,15 @@ def list_files(
     }
 
 
-@server.tool()
+@server.tool(
+    title="Read file",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def read_file(project: str, path: str) -> dict[str, str | int]:
     """Read a UTF-8 text file inside a project."""
 
@@ -592,7 +625,15 @@ def read_file(project: str, path: str) -> dict[str, str | int]:
     }
 
 
-@server.tool()
+@server.tool(
+    title="Create directory",
+    annotations=ToolAnnotations(
+        read_only_hint=false,
+        destructive_hint=false,
+        idempotent_hint=false,
+        open_world_hint=false,
+    ),
+)
 def create_directory(project: str, path: str) -> dict[str, str]:
     """Create one new directory inside a project."""
 
@@ -611,7 +652,15 @@ def create_directory(project: str, path: str) -> dict[str, str]:
     }
 
 
-@server.tool()
+@server.tool(
+    title="Write file",
+    annotations=ToolAnnotations(
+        read_only_hint=false,
+        destructive_hint=true,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def write_file(
     project: str,
     path: str,
@@ -682,7 +731,15 @@ def write_file(
 # New workspace inspection tools
 # ---------------------------------------------------------------------------
 
-@server.tool()
+@server.tool(
+    title="Search file names",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def search_files(
     query: str,
     project: str | None = None,
@@ -752,7 +809,15 @@ def search_files(
     }
 
 
-@server.tool()
+@server.tool(
+    title="Search file contents",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def search_text(
     query: str,
     project: str | None = None,
@@ -876,7 +941,15 @@ def search_text(
     }
 
 
-@server.tool()
+@server.tool(
+    title="Get project tree",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def get_project_tree(
     project: str,
     subpath: str = ".",
@@ -965,7 +1038,15 @@ def get_project_tree(
     }
 
 
-@server.tool()
+@server.tool(
+    title="Get file metadata",
+    annotations=ToolAnnotations(
+        read_only_hint=true,
+        destructive_hint=false,
+        idempotent_hint=true,
+        open_world_hint=false,
+    ),
+)
 def get_file_info(project: str, path: str) -> dict:
     """Return basic metadata about a file without reading its contents."""
 

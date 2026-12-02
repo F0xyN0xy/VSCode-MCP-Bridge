@@ -9,6 +9,7 @@ From the repository root in PowerShell:
 ```powershell
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m pip install coverage
 ```
 
 If the virtual environment is not present, follow the setup steps in the main README first.
@@ -17,7 +18,8 @@ If the virtual environment is not present, follow the setup steps in the main RE
 
 ```powershell
 python -m compileall -q server.py git_tools.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
-python -m unittest discover -s tests -v
+python -m coverage run --branch --source=bridge_manager -m unittest discover -s tests -v
+python -m coverage report --show-missing
 python -m unittest discover -s tests -p "test_mcp_e2e.py" -v
 python -m unittest discover -s tests -p "test_updates.py" -v
 python test_server.py
@@ -26,6 +28,8 @@ node --check vscode-extension/extension.js
 ```
 
 The isolated stdio E2E test launches a separate MCP server process with a temporary workspace. It checks MCP startup and tool discovery, project creation and listing, nested directory/file creation and read-back, rejection of duplicate and unsafe project names, path traversal rejection, and client-context shutdown. It does not start the desktop manager, connect the external tunnel, or validate a remote AI client.
+
+The CI coverage report measures the `bridge_manager` package while the setup-manager unit tests run. It is an initial visibility baseline, not a coverage threshold, and it does not measure the separate MCP server subprocesses or prove that every integration path is covered.
 
 The tool-annotation regression test also launches the real server over stdio in an isolated workspace. It verifies the complete 20-tool inventory, a display title for every tool, and explicit boolean values for `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Its expected classifications should be reviewed whenever a tool's behavior changes. These annotations are advisory client metadata, not security enforcement.
 
@@ -112,3 +116,18 @@ The portable package's first dependency installation exposed a Python user-site 
 Automatic update installation is not enabled. The updater groundwork is not connected to startup or the manager UI. Do not claim automatic update support until release discovery, asset trust and verification, installation, rollback, and clean-device testing are implemented.
 
 Before publishing v0.10.0, rerun the complete command list in section 2 after all release-candidate edits. Then verify the final GitHub release ZIP checksum and repeat the extracted-package smoke test against the exact artifact attached to the release. Do not treat the developer build or a locally generated ZIP as proof that the published release artifact is correct.
+
+## 9. Dependency security automation
+
+The GitHub Actions workflow runs `pip-audit` against the runtime dependencies declared in `requirements.txt`. The audit job fails when a known vulnerability is reported, so a new finding must be reviewed before merging. The audit checks the resolved dependency set at run time; without a lockfile, transitive versions can change between runs.
+
+Dependabot is configured to check the Python dependencies and GitHub Actions weekly and open update pull requests. Review each update and run the complete test and packaging workflows before merging. Automated version updates are not a substitute for vulnerability triage or compatibility testing.
+
+To run the dependency audit locally:
+
+```powershell
+python -m pip install pip-audit
+python -m pip_audit --requirement requirements.txt
+```
+
+A clean audit means no known vulnerabilities were reported by the tool's current vulnerability data for the resolved dependencies. It does not prove that the application or its dependencies are free of security defects.

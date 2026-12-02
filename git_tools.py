@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from typing import Callable
 
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 
 MAX_GIT_OUTPUT = 120_000
@@ -139,7 +140,15 @@ def register_git_tools(
         relative = target.relative_to(root)
         return relative.as_posix()
 
-    @server.tool()
+    @server.tool(
+        title="Git status",
+        annotations=ToolAnnotations(
+            read_only_hint=true,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=false,
+        ),
+    )
     def git_status(project: str) -> dict:
         """Show the current branch and working-tree status (read-only)."""
 
@@ -155,7 +164,15 @@ def register_git_tools(
             "truncated": result["truncated"],
         }
 
-    @server.tool()
+    @server.tool(
+        title="Git diff",
+        annotations=ToolAnnotations(
+            read_only_hint=true,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=false,
+        ),
+    )
     def git_diff(
         project: str,
         staged: bool = False,
@@ -189,7 +206,15 @@ def register_git_tools(
             "truncated": result["truncated"],
         }
 
-    @server.tool()
+    @server.tool(
+        title="Git commit history",
+        annotations=ToolAnnotations(
+            read_only_hint=true,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=false,
+        ),
+    )
     def git_log(project: str, max_count: int = 10) -> dict:
         """List recent commits without modifying repository state."""
 
@@ -213,7 +238,15 @@ def register_git_tools(
             "truncated": result["truncated"],
         }
 
-    @server.tool()
+    @server.tool(
+        title="List Git branches",
+        annotations=ToolAnnotations(
+            read_only_hint=true,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=false,
+        ),
+    )
     def git_branch(project: str) -> dict:
         """List local branches and identify the current branch."""
 
@@ -234,7 +267,15 @@ def register_git_tools(
             "branches": branches["stdout"].splitlines(),
         }
 
-    @server.tool()
+    @server.tool(
+        title="Show Git commit",
+        annotations=ToolAnnotations(
+            read_only_hint=true,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=false,
+        ),
+    )
     def git_show(
         project: str,
         commit: str = "HEAD",
@@ -290,7 +331,15 @@ def register_git_tools(
         }
 
 
-    @server.tool()
+    @server.tool(
+        title="Stage Git files",
+        annotations=ToolAnnotations(
+            read_only_hint=false,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=false,
+        ),
+    )
     def git_add(project: str, paths: list[str]) -> dict:
         """Stage explicitly named existing files; directories and bulk staging are not accepted."""
 
@@ -338,7 +387,15 @@ def register_git_tools(
         )
         return {"project": project, "staged_paths": validated, "status": "staged"}
 
-    @server.tool()
+    @server.tool(
+        title="Create Git commit",
+        annotations=ToolAnnotations(
+            read_only_hint=false,
+            destructive_hint=false,
+            idempotent_hint=false,
+            open_world_hint=false,
+        ),
+    )
     def git_commit(project: str, message: str) -> dict:
         """Commit the currently staged changes using the supplied message."""
 
@@ -363,7 +420,15 @@ def register_git_tools(
         )["stdout"].strip()
         return {"project": project, "commit": commit, "message": message}
 
-    @server.tool()
+    @server.tool(
+        title="Push Git branch",
+        annotations=ToolAnnotations(
+            read_only_hint=false,
+            destructive_hint=false,
+            idempotent_hint=true,
+            open_world_hint=true,
+        ),
+    )
     def git_push(project: str) -> dict:
         """Push the current branch to the fixed origin remote; never force-push."""
 

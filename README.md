@@ -71,6 +71,10 @@ Git access is implemented as a fixed allowlist of Git subcommands. There is no a
 - Minimize the manager to the Windows notification area.
 - Optionally launch the manager at sign-in for the current Windows user.
 
+### MCP tool metadata
+
+All 20 MCP tools publish a human-readable display title and explicit behavioral hints for read-only access, potentially destructive changes, idempotency, and interaction with external systems. These hints help compatible clients present actions more clearly; they are advisory metadata, not security controls. The server-side workspace and Git restrictions remain authoritative.
+
 ## Requirements
 
 - Windows 10/11 (the CI workflow runs on Windows).

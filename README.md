@@ -1,6 +1,7 @@
 # VS Code MCP Bridge
 
 [![M8ven Verified](https://m8ven.ai/badge/mcp/f0xyn0xy-vscode-mcp-bridge-v7u429?variant=verified&v=7ec685ab75ab41119610eac2b7624fc1)](https://m8ven.ai/mcp/f0xyn0xy-vscode-mcp-bridge-v7u429?s=readme)
+[![M8ven Score](https://m8ven.ai/badge/mcp/f0xyn0xy/vscode-mcp-bridge)](https://m8ven.ai/mcp/f0xyn0xy/vscode-mcp-bridge?s=readme)
 [![CI](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)

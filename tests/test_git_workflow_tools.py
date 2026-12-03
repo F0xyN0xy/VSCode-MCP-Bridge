@@ -14,10 +14,28 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SERVER_FILE = PROJECT_ROOT / "server.py"
 
 
+def isolated_git_environment(source: dict[str, str] | None = None) -> dict[str, str]:
+    """Remove inherited Git overrides so tests always target their fixture repository."""
+    environment = dict(os.environ if source is None else source)
+    for key in tuple(environment):
+        if key.upper().startswith("GIT_"):
+            environment.pop(key, None)
+    environment.update(
+        {
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_PAGER": "cat",
+        }
+    )
+    return environment
+
+
 def run_git(cwd: Path, *args: str) -> str:
     completed = subprocess.run(
         ["git", *args],
         cwd=cwd,
+        env=isolated_git_environment(),
         check=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -30,7 +48,7 @@ def run_git(cwd: Path, *args: str) -> str:
 class GitWorkflowToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_server_starts_when_default_workspace_is_missing(self):
         with tempfile.TemporaryDirectory(prefix="mcp-bridge-default-home-") as home:
-            environment = os.environ.copy()
+            environment = isolated_git_environment()
             environment.pop("MCP_WORKSPACE_ROOT", None)
             environment.pop("CONTROL_PLANE_API_KEY", None)
             environment["USERPROFILE"] = home
@@ -54,7 +72,9 @@ class GitWorkflowToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((Path(home) / "Documents" / "Coding" / "CreatedOnDemand").is_dir())
 
     async def test_branch_workflow_and_project_verification(self):
-        with tempfile.TemporaryDirectory(prefix="mcp-bridge-git-workflow-") as workspace:
+        with tempfile.TemporaryDirectory(prefix="mcp-bridge-git-workflow-") as workspace, tempfile.TemporaryDirectory(
+            prefix="mcp-bridge-git-appdata-"
+        ) as appdata:
             project = Path(workspace) / "SampleProject"
             project.mkdir()
             run_git(project, "init", "--initial-branch=main")
@@ -69,10 +89,15 @@ class GitWorkflowToolTests(unittest.IsolatedAsyncioTestCase):
             (project / "README.md").write_text("Temporary test project.\n", encoding="utf-8")
             run_git(project, "add", "README.md")
             run_git(project, "commit", "-m", "test: initialize fixture")
+            self.assertEqual(
+                run_git(project, "status", "--porcelain", "--untracked-files=all"),
+                "",
+                "Git fixture must be clean before the MCP server starts.",
+            )
 
-            environment = os.environ.copy()
+            environment = isolated_git_environment()
             environment["MCP_WORKSPACE_ROOT"] = workspace
-            environment["APPDATA"] = str(Path(workspace) / "AppData" / "Roaming")
+            environment["APPDATA"] = appdata
             environment.pop("CONTROL_PLANE_API_KEY", None)
             parameters = StdioServerParameters(
                 command=sys.executable,
@@ -100,6 +125,11 @@ class GitWorkflowToolTests(unittest.IsolatedAsyncioTestCase):
                     {"project": "SampleProject", "branch_name": "feature/smoke"},
                 )
                 self.assertFalse(created.is_error, created.content)
+                self.assertEqual(
+                    run_git(project, "status", "--porcelain", "--untracked-files=all"),
+                    "",
+                    "Creating a branch must not modify the working tree.",
+                )
 
                 invalid = await client.call_tool(
                     "git_create_branch",

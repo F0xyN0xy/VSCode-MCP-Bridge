@@ -4,21 +4,35 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import platform
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import urllib.request
 import zipfile
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 REPOSITORY = "F0xyN0xy/VSCode-MCP-Bridge"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 1024 * 1024 * 1024
+UPDATE_REQUEST_RATE_LIMIT = 10
+UPDATE_REQUEST_RATE_WINDOW_SECONDS = 60
+ALLOWED_DOWNLOAD_HOSTS = frozenset({
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+})
+_UPDATE_REQUEST_TIMES: deque[float] = deque()
+_UPDATE_REQUEST_LOCK = threading.Lock()
 
 
 class UpdateError(RuntimeError):
@@ -53,7 +67,48 @@ def _version_tuple(value: str) -> tuple[int, int, int]:
     return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
+def _enforce_request_rate_limit() -> None:
+    now = time.monotonic()
+    with _UPDATE_REQUEST_LOCK:
+        while (
+            _UPDATE_REQUEST_TIMES
+            and now - _UPDATE_REQUEST_TIMES[0] >= UPDATE_REQUEST_RATE_WINDOW_SECONDS
+        ):
+            _UPDATE_REQUEST_TIMES.popleft()
+        if len(_UPDATE_REQUEST_TIMES) >= UPDATE_REQUEST_RATE_LIMIT:
+            wait = max(
+                1,
+                int(
+                    UPDATE_REQUEST_RATE_WINDOW_SECONDS
+                    - (now - _UPDATE_REQUEST_TIMES[0])
+                ),
+            )
+            raise UpdateError(
+                f"Local update-request rate limit reached. Retry in about {wait} seconds."
+            )
+        _UPDATE_REQUEST_TIMES.append(now)
+
+
+def _validate_github_url(url: str) -> None:
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise UpdateError("GitHub returned an invalid download URL.") from exc
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in ALLOWED_DOWNLOAD_HOSTS
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+        or parsed.fragment
+    ):
+        raise UpdateError("Update URLs must use HTTPS on an approved GitHub download host.")
+
+
 def _request_bytes(url: str, *, timeout: int, maximum: int) -> bytes:
+    _validate_github_url(url)
+    _enforce_request_rate_limit()
     request = urllib.request.Request(
         url,
         headers={
@@ -64,6 +119,7 @@ def _request_bytes(url: str, *, timeout: int, maximum: int) -> bytes:
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
+            _validate_github_url(response.geturl())
             length = response.headers.get("Content-Length")
             if length and int(length) > maximum:
                 raise UpdateError("The update asset is larger than the allowed download limit.")
@@ -99,10 +155,12 @@ def check_latest_release(
     assets = release.get("assets")
     if not isinstance(tag_name, str) or not isinstance(html_url, str) or not isinstance(assets, list):
         raise UpdateError("GitHub release metadata is missing required fields.")
-
     version = tag_name.removeprefix("v")
     if _version_tuple(version) <= installed:
         return None
+    _validate_github_url(html_url)
+    if not html_url.startswith(f"https://github.com/{REPOSITORY}/releases/tag/"):
+        raise UpdateError("GitHub returned a release page outside the configured repository.")
 
     expected_name = f"VSCodeMCPBridge-{version}-windows-{arch}.zip"
     asset_by_name: dict[str, dict] = {}
@@ -152,6 +210,9 @@ def _validate_archive(archive: zipfile.ZipFile) -> None:
         "VSCodeMCPBridge.exe",
         "runtime/python.exe",
         "server/server.py",
+        "server/git_tools.py",
+        "server/git_workflow_tools.py",
+        "server/vscode_diagnostics.py",
         "tunnel-client.exe",
     }
     found: set[str] = set()
@@ -192,11 +253,17 @@ def download_and_stage_update(
     install = install_directory.resolve()
     if not install.is_dir():
         raise UpdateError("The current manager installation directory does not exist.")
-    stage_root = install.parent / f".{install.name}.update-{os.getpid()}"
-    if stage_root.exists():
-        shutil.rmtree(stage_root)
-    ready = stage_root / "ready"
-    ready.mkdir(parents=True)
+    stage_root: Path | None = None
+    try:
+        stage_root = Path(
+            tempfile.mkdtemp(prefix=f".{install.name}.update-", dir=install.parent)
+        )
+        ready = stage_root / "ready"
+        ready.mkdir()
+    except OSError as exc:
+        if stage_root is not None:
+            shutil.rmtree(stage_root, ignore_errors=True)
+        raise UpdateError(f"Could not create an update staging directory: {exc}") from exc
     archive_path = stage_root / release.archive_name
     try:
         checksum_data = _request_bytes(release.checksum_url, timeout=timeout, maximum=4096)
@@ -231,7 +298,12 @@ def launch_update_helper(
     """Launch a detached PowerShell helper that swaps folders after this app exits."""
     install = install_directory.resolve()
     staged = staged_directory.resolve()
-    if staged.parent.parent != install.parent or not staged.is_dir():
+    if (
+        staged.parent.parent != install.parent
+        or not staged.parent.name.startswith(f".{install.name}.update-")
+        or staged.name != "ready"
+        or not staged.is_dir()
+    ):
         raise UpdateError("The staged update is not in the expected installation parent.")
     if not (staged / "VSCodeMCPBridge.exe").is_file():
         raise UpdateError("The staged manager executable is missing.")
@@ -249,15 +321,23 @@ param(
 )
 $ErrorActionPreference = "Stop"
 try {
-    Wait-Process -Id $ManagerPid -ErrorAction SilentlyContinue
+    Wait-Process -Id $ManagerPid -Timeout 120 -ErrorAction SilentlyContinue
+    if (Get-Process -Id $ManagerPid -ErrorAction SilentlyContinue) {
+        throw "The manager did not close within 120 seconds; the update was not installed."
+    }
     Start-Sleep -Milliseconds 500
     if (Test-Path -LiteralPath $BackupDirectory) {
-        Remove-Item -LiteralPath $BackupDirectory -Recurse -Force
+        throw "A previous update backup already exists. Review it before attempting another update."
     }
     Move-Item -LiteralPath $InstallDirectory -Destination $BackupDirectory
     try {
         Move-Item -LiteralPath $StagedDirectory -Destination $InstallDirectory
-        Start-Process -FilePath (Join-Path $InstallDirectory "VSCodeMCPBridge.exe") -WorkingDirectory $InstallDirectory
+        $NewManager = Start-Process -FilePath (Join-Path $InstallDirectory "VSCodeMCPBridge.exe") -WorkingDirectory $InstallDirectory -PassThru
+        Start-Sleep -Seconds 8
+        $NewManager.Refresh()
+        if ($NewManager.HasExited) {
+            throw "The updated manager exited during its startup check (exit code $($NewManager.ExitCode))."
+        }
     }
     catch {
         if (Test-Path -LiteralPath $InstallDirectory) {
@@ -265,6 +345,10 @@ try {
         }
         if (Test-Path -LiteralPath $BackupDirectory) {
             Move-Item -LiteralPath $BackupDirectory -Destination $InstallDirectory
+            $OldManager = Join-Path $InstallDirectory "VSCodeMCPBridge.exe"
+            if (Test-Path -LiteralPath $OldManager) {
+                Start-Process -FilePath $OldManager -WorkingDirectory $InstallDirectory
+            }
         }
         throw
     }

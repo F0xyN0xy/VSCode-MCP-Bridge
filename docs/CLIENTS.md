@@ -35,6 +35,10 @@ This project does not claim that every MCP client has been tested. Compatibility
 
 The server publishes a display title and four explicit boolean MCP annotations for every tool: `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Compatible clients can use these hints to label actions or decide when to show confirmation UI. The hints describe expected behavior; they do not grant or deny access, and clients are free to ignore them. For example, `write_file` is marked potentially destructive because `overwrite=True` can replace existing content, while `git_push` is marked open-world because it changes a remote GitHub repository. The server's own path validation and Git restrictions remain in force regardless of client behavior.
 
+## End-of-task verification
+
+The server instructions ask compatible agents to call `verify_project` after editing files and before reporting completion. This is a best-effort instruction: MCP server instructions and tool descriptions cannot force every external client or agent framework to invoke a tool. Clients may ignore the instruction or omit tool calls. The verification tool checks Git status, staged/unstaged whitespace errors, and the latest VS Code Problems snapshot. It does not execute project tests, builds, linters, or arbitrary commands. The agent must report exactly which checks ran and must not claim unexecuted tests passed.
+
 ## Security notes
 
 - Use a dedicated Python environment with the bridge's dependencies installed.

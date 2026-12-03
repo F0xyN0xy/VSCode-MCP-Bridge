@@ -3,7 +3,6 @@
 import hashlib
 import io
 import json
-import os
 import tempfile
 import unittest
 import zipfile
@@ -15,6 +14,7 @@ from bridge_manager.updates import (
     UpdateError,
     _expected_sha256,
     _validate_archive,
+    _validate_github_url,
     _version_tuple,
     check_latest_release,
     download_and_stage_update,
@@ -28,6 +28,9 @@ def make_archive(*, unsafe_path: str | None = None) -> bytes:
             "VSCodeMCPBridge.exe",
             "runtime/python.exe",
             "server/server.py",
+            "server/git_tools.py",
+            "server/git_workflow_tools.py",
+            "server/vscode_diagnostics.py",
             "tunnel-client.exe",
         ):
             archive.writestr(name, b"test")
@@ -44,6 +47,25 @@ class UpdateTests(unittest.TestCase):
     def test_version_parser_rejects_non_release_versions(self):
         with self.assertRaises(UpdateError):
             _version_tuple("0.10.0-dev")
+
+    def test_update_url_accepts_official_github_hosts(self):
+        for url in (
+            "https://api.github.com/repos/F0xyN0xy/VSCode-MCP-Bridge/releases/latest",
+            "https://github.com/F0xyN0xy/VSCode-MCP-Bridge/releases/download/v0.11.0/package.zip",
+            "https://release-assets.githubusercontent.com/download/package.zip?token=example",
+        ):
+            _validate_github_url(url)
+
+    def test_update_url_rejects_non_github_or_insecure_hosts(self):
+        for url in (
+            "http://github.com/F0xyN0xy/VSCode-MCP-Bridge/releases/latest",
+            "https://example.invalid/package.zip",
+            "https://github.com.example.invalid/package.zip",
+            "https://user:pass@github.com/package.zip",
+            "https://github.com:444/package.zip",
+        ):
+            with self.subTest(url=url), self.assertRaises(UpdateError):
+                _validate_github_url(url)
 
     def test_checksum_parser_reads_sha256_file_format(self):
         digest = "a" * 64
@@ -67,6 +89,18 @@ class UpdateTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(output.getvalue())) as archive:
             with self.assertRaises(UpdateError):
                 _validate_archive(archive)
+
+    def test_update_request_rate_limit_blocks_bursts(self):
+        from bridge_manager import updates
+
+        updates._UPDATE_REQUEST_TIMES.clear()
+        try:
+            with patch("bridge_manager.updates.UPDATE_REQUEST_RATE_LIMIT", 1):
+                updates._enforce_request_rate_limit()
+                with self.assertRaises(UpdateError):
+                    updates._enforce_request_rate_limit()
+        finally:
+            updates._UPDATE_REQUEST_TIMES.clear()
 
     @patch("bridge_manager.updates._request_bytes")
     def test_release_check_finds_newer_architecture_asset(self, request_bytes):
@@ -99,7 +133,7 @@ class UpdateTests(unittest.TestCase):
     @patch("bridge_manager.updates._request_bytes")
     def test_release_check_returns_none_when_current(self, request_bytes):
         request_bytes.return_value = json.dumps(
-            {"tag_name": "v0.10.0", "html_url": "https://example.invalid", "assets": []}
+            {"tag_name": "v0.10.0", "html_url": "https://github.com/F0xyN0xy/VSCode-MCP-Bridge/releases/tag/v0.10.0", "assets": []}
         ).encode()
         self.assertIsNone(check_latest_release("0.10.0", "amd64"))
 
@@ -145,7 +179,7 @@ class UpdateTests(unittest.TestCase):
             install.mkdir()
             with self.assertRaises(UpdateError):
                 download_and_stage_update(release, install)
-            self.assertFalse((install.parent / f".{install.name}.update-{os.getpid()}").exists())
+            self.assertEqual(list(install.parent.glob(f".{install.name}.update-*")), [])
 
 
 if __name__ == "__main__":

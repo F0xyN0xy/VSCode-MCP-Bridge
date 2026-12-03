@@ -5,8 +5,10 @@ workspace root. No GitHub repository or existing project is modified.
 """
 
 import asyncio
+from collections.abc import Callable
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,27 @@ WORKSPACE_ROOT = Path(
 ).resolve(strict=True)
 PROJECT_DIR = Path(__file__).resolve().parent
 SERVER_FILE = PROJECT_DIR / "server.py"
+
+
+def remove_temporary_tree(path: Path) -> None:
+    """Remove a test-owned directory and fail loudly if Windows blocks cleanup."""
+    if not path.exists():
+        return
+
+    def retry_read_only(
+        function: Callable[[str], object],
+        target: str,
+        error_info: tuple[type[BaseException], BaseException, object],
+    ) -> None:
+        try:
+            os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+            function(target)
+        except OSError:
+            raise error_info[1]
+
+    shutil.rmtree(path, onerror=retry_read_only)
+    if path.exists():
+        raise OSError(f"Temporary test directory was not removed: {path}")
 
 
 def run_git(cwd: Path, *args: str) -> str:
@@ -190,7 +213,7 @@ async def main() -> None:
         print("All isolated Git write-tool tests passed.")
 
     finally:
-        shutil.rmtree(temporary_root, ignore_errors=True)
+        remove_temporary_tree(temporary_root)
 
 
 if __name__ == "__main__":

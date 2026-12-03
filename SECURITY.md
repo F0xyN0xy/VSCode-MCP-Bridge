@@ -23,13 +23,17 @@ Please allow reasonable time for investigation and a fix before publicly disclos
 
 The bridge is intended for local, single-user development. It is not a hardened multi-user service or a general-purpose remote execution environment.
 
-Current safeguards include workspace path restrictions, symbolic-link/junction/reparse-point checks, Windows path-alias and alternate-data-stream rejection, sensitive-file exclusions, bounded file operations, and a fixed Git command allowlist. Bridge-issued Git operations disable repository-local fsmonitor commands, external diff/text conversion, clean filters on staged files, commit signing, and local hooks; pushing is restricted to HTTPS GitHub remotes.
+Current safeguards include workspace path restrictions, symbolic-link/junction/reparse-point checks, Windows path-alias and alternate-data-stream rejection, sensitive-file exclusions, bounded file operations, and a fixed Git command allowlist. Branch switching refuses dirty worktrees, blocks configured checkout filters and local hooks, and branch deletion is merged-only. GitHub pull-request API calls require local GitHub CLI authentication, are restricted to an HTTPS GitHub origin, reject repository-local URL rewrite rules, and are limited to 20 requests per minute per server process. The portable updater separately limits its metadata and asset requests to 10 per minute. Bridge-issued Git operations disable repository-local fsmonitor commands, external diff/text conversion, clean filters on staged files, commit signing, and local hooks; pushing is restricted to HTTPS GitHub remotes.
 
 These safeguards reduce risk but do not provide an OS-level sandbox. Filesystem race conditions and risks from a compromised local account, MCP client, Python environment, tunnel, or host remain relevant.
 
 ## MCP tool annotations
 
 Every exposed tool publishes explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` values. In particular, `write_file` is marked potentially destructive because an explicit overwrite can replace existing file contents, and `git_push` is marked open-world because it updates a remote GitHub repository. These values are behavioral hints for MCP clients, not permissions or enforcement. A client may ignore them; the server's validation, workspace boundary checks, and Git allowlist remain the actual controls.
+
+## Privacy policy
+
+See [PRIVACY.md](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/blob/main/PRIVACY.md) for the data processed locally, optional GitHub API activity, diagnostic snapshots, external MCP clients, and the optional tunnel boundary.
 
 ## Transport, encryption, and trust boundaries
 

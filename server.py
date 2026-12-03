@@ -16,12 +16,13 @@ from mcp.types import ToolAnnotations
 # Configuration
 # ---------------------------------------------------------------------------
 
-WORKSPACE_ROOT = Path(
-    os.environ.get(
-        "MCP_WORKSPACE_ROOT",
-        str(Path.home() / "Documents" / "Coding"),
-    )
-).resolve(strict=True)
+# A clean installation should still be able to start when the default
+# workspace has not been created yet. Explicitly configured paths must exist.
+_configured_workspace_root = os.environ.get("MCP_WORKSPACE_ROOT")
+if _configured_workspace_root:
+    WORKSPACE_ROOT = Path(_configured_workspace_root).expanduser().resolve(strict=True)
+else:
+    WORKSPACE_ROOT = (Path.home() / "Documents" / "Coding").resolve(strict=False)
 
 IGNORED_DIRS = {
     ".git",
@@ -53,7 +54,12 @@ server = MCPServer(
         "Generated directories, symbolic links, junctions, and credential-sensitive "
         "files are excluded. Write operations are restricted to the workspace root "
         "or selected project directories. Never attempt to access files outside "
-        "this workspace."
+        "this workspace. After editing project files, call verify_project before "
+        "reporting the task complete. Clearly report its results and state that "
+        "project tests/builds were not run unless you actually ran them separately. "
+        "Never claim that unexecuted checks passed. Only create GitHub pull requests "
+        "or delete local branches when the user explicitly requested that action. "
+        "Never merge a pull request unless the user explicitly requests and approves it."
     ),
 )
 
@@ -107,6 +113,9 @@ def get_project(project: str) -> Path:
     if Path(project).name != project or "/" in project or "\\" in project:
         raise ValueError("Provide a project folder name, not a path.")
 
+    if not WORKSPACE_ROOT.is_dir():
+        raise ValueError("The configured workspace root does not exist. Create it or use create_project to initialize the default workspace.")
+
     raw_candidate = WORKSPACE_ROOT / project
     if is_link_or_junction(raw_candidate):
         raise ValueError("Project directories cannot be symbolic links or junctions.")
@@ -129,6 +138,8 @@ def get_project_roots(project: str | None = None) -> list[tuple[str, Path]]:
         return [(project, get_project(project))]
 
     roots = []
+    if not WORKSPACE_ROOT.is_dir():
+        return roots
 
     for item in sorted(WORKSPACE_ROOT.iterdir(), key=lambda p: p.name.casefold()):
         if item.name.startswith(".") or item.name.lower() in IGNORED_DIRS:
@@ -440,6 +451,7 @@ def create_project(name: str) -> dict[str, str]:
     if target.exists():
         raise FileExistsError("A project with that name already exists.")
 
+    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
     target.mkdir()
 
     # Verify the resulting directory remains a direct child of the configured
@@ -1077,6 +1089,12 @@ def get_file_info(project: str, path: str) -> dict:
 from git_tools import register_git_tools
 
 register_git_tools(server, get_project, resolve_inside, is_sensitive_file)
+
+
+# Explicit local Git workflows, GitHub pull requests, and end-of-task verification.
+from git_workflow_tools import register_git_workflow_tools
+
+register_git_workflow_tools(server, get_project)
 
 
 # Read-only integration with the companion VS Code extension.

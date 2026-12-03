@@ -1,5 +1,6 @@
 """Isolated integration tests for local Git workflow and verification tools."""
 
+import json
 import os
 import subprocess
 import sys
@@ -29,6 +30,29 @@ def isolated_git_environment(source: dict[str, str] | None = None) -> dict[str, 
         }
     )
     return environment
+
+
+def tool_payload(result) -> dict:
+    """Read structured MCP output, falling back to JSON text for older SDK/server responses."""
+    structured = getattr(result, "structured_content", None)
+    if isinstance(structured, dict):
+        return structured
+
+    for item in result.content or []:
+        text = getattr(item, "text", None)
+        if not isinstance(text, str):
+            continue
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict):
+            return payload
+
+    raise AssertionError(
+        "MCP tool did not return a dictionary payload; "
+        f"structured_content={structured!r}, content={result.content!r}"
+    )
 
 
 def run_git(cwd: Path, *args: str) -> str:
@@ -230,8 +254,7 @@ class GitWorkflowToolTests(unittest.IsolatedAsyncioTestCase):
                     {"project": "SampleProject"},
                 )
                 self.assertFalse(verification.is_error, verification.content)
-                verification_payload = verification.structured_content
-                self.assertIsInstance(verification_payload, dict)
+                verification_payload = tool_payload(verification)
                 self.assertFalse(verification_payload["tests_executed"])
                 self.assertIn(verification_payload["status"], {"passed", "passed_with_skipped_checks", "passed_with_warnings"})
 
@@ -243,8 +266,7 @@ class GitWorkflowToolTests(unittest.IsolatedAsyncioTestCase):
                     {"project": "SampleProject"},
                 )
                 self.assertFalse(whitespace.is_error, whitespace.content)
-                whitespace_payload = whitespace.structured_content
-                self.assertIsInstance(whitespace_payload, dict)
+                whitespace_payload = tool_payload(whitespace)
                 self.assertFalse(whitespace_payload["passed"])
                 self.assertEqual(whitespace_payload["status"], "failed")
                 (project / "README.md").write_text("Temporary test project.\n", encoding="utf-8")

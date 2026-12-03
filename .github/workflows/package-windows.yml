@@ -74,7 +74,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "AMD64 release asset upload failed." }
       - name: Upload workflow artifacts
         if: github.event_name != 'release' && inputs.release_tag == ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VSCodeMCPBridge-windows-amd64
           path: |
@@ -163,7 +163,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ARM64 release asset upload failed." }
       - name: Upload workflow artifacts
         if: github.event_name != 'release' && inputs.release_tag == ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VSCodeMCPBridge-windows-arm64
           path: |

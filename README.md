@@ -5,9 +5,10 @@
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
 ![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
-![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-informational)
+![Version 0.11.0](https://img.shields.io/badge/version-0.11.0-informational)
 ![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
 [![Security Policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
+[![Privacy Policy](https://img.shields.io/badge/privacy-policy-blue)](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/blob/main/PRIVACY.md)
 [![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
 
 A local Model Context Protocol (MCP) server and Windows desktop manager for inspecting and editing projects inside a restricted Windows `Documents/Coding` workspace.
@@ -26,6 +27,7 @@ A local Model Context Protocol (MCP) server and Windows desktop manager for insp
 - [End-to-end testing guide](docs/TESTING.md)
 - [Workspace scope and safety](#workspace-scope-and-safety)
 - [Security](#security)
+- [Privacy policy](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/blob/main/PRIVACY.md)
 - [Contributing](#contributing)
 - [Code of conduct](#code-of-conduct)
 - [License](#license)
@@ -56,9 +58,17 @@ The companion extension in `vscode-extension/` exports the Problems panel diagno
 - `git_show` — commit details and patch, optionally scoped to a file.
 - `git_add` — stage explicitly named existing files (up to 50).
 - `git_commit` — commit staged changes with a supplied single-line message; local Git hooks are skipped to prevent repository hooks from executing code through the bridge.
-- `git_push` — push a feature branch to the fixed `origin` remote without force-pushing. Direct pushes from `main` and `master` are blocked. Pushes are restricted to credential-free HTTPS URLs hosted on `github.com`; repository-local URL rewrite rules are rejected. Git transport is restricted to HTTPS, and Git Credential Manager is explicitly enabled on Windows; local push hooks are skipped.
+- `git_push` — push the current feature branch to the fixed `origin` remote without force-pushing. Direct pushes from `main` and `master` are blocked. Pushes are restricted to credential-free HTTPS URLs hosted on `github.com`; repository-local URL rewrite rules are rejected. Git transport is restricted to HTTPS, and Git Credential Manager is explicitly enabled on Windows; local push hooks are skipped.
+- `git_create_branch` — create a local branch from the current commit or a selected commit without switching.
+- `git_switch_branch` — switch to an existing local branch only when the working tree is clean; refuses repository-local checkout filters and disables local checkout hooks.
+- `git_delete_branch` — delete a merged local branch; the current branch and `main`/`master` are protected.
+- `git_list_pull_requests` and `git_get_pull_request` — inspect pull requests for the GitHub `origin`.
+- `git_create_pull_request` — create a pull request from an already-pushed branch. It never pushes or merges automatically.
+- `verify_project` — check Git status, staged/unstaged whitespace errors, and the latest VS Code Problems snapshot. It deliberately does not execute project tests, builds, linters, or arbitrary repository commands.
 
-Git access is implemented as a fixed allowlist of Git subcommands. There is no arbitrary command or shell execution tool. Explicit write tools are available for staging named files, committing staged changes, and pushing the current branch to the fixed `origin` remote. They never force-push.
+Pull-request tools require the GitHub CLI (`gh`) to be installed and authenticated with `gh auth login`. They use the token supplied by `gh auth token`, require a GitHub HTTPS `origin`, and make bounded requests to the GitHub REST API. The bridge applies a local limit of 20 pull-request API calls per minute and also respects GitHub's rate-limit responses. The portable updater separately limits its GitHub metadata and asset requests to 10 requests per minute.
+
+Git access is implemented as a fixed allowlist of Git operations. There is no arbitrary command or shell execution tool. Branch switching refuses a dirty working tree, branch deletion uses Git's merged-only delete operation, and no branch tool force-deletes or force-pushes.
 
 ### Windows desktop manager
 
@@ -73,7 +83,7 @@ Git access is implemented as a fixed allowlist of Git subcommands. There is no a
 
 ### MCP tool metadata
 
-All 20 MCP tools publish a human-readable display title and explicit behavioral hints for read-only access, potentially destructive changes, idempotency, and interaction with external systems. These hints help compatible clients present actions more clearly; they are advisory metadata, not security controls. The server-side workspace and Git restrictions remain authoritative.
+All 27 MCP tools publish a human-readable display title and explicit behavioral hints for read-only access, potentially destructive changes, idempotency, and interaction with external systems. These hints help compatible clients present actions more clearly; they are advisory metadata, not security controls. The server-side workspace and Git restrictions remain authoritative.
 
 ## Requirements
 
@@ -81,6 +91,7 @@ All 20 MCP tools publish a human-readable display title and explicit behavioral 
 - Python 3.12 or newer for source-mode operation.
 - The MCP Python SDK 2.x.
 - Git available on `PATH`.
+- GitHub CLI (`gh`) installed and authenticated with `gh auth login` (optional; required only for pull-request tools).
 - The official OpenAI `tunnel-client.exe` downloaded separately.
 - Pillow and pystray for notification-area support.
 
@@ -149,11 +160,12 @@ The PyInstaller developer build packages the desktop manager and its UI dependen
 ## Run integration tests
 
 ```powershell
-python -m compileall -q server.py git_tools.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
 python -m unittest discover -s tests -v
 python -m unittest discover -s tests -p "test_mcp_e2e.py" -v
 python test_server.py
 python test_git_write_tools.py
+python -m unittest discover -s tests -p "test_git_workflow_tools.py" -v
 ```
 
 The stdio end-to-end test starts a separate MCP server process against an isolated temporary workspace. It checks tool discovery, project creation, listing, nested directory and file creation, read-back, duplicate and unsafe-name rejection, traversal rejection, and client-context shutdown. It does not exercise the external tunnel or prove remote-client connectivity.
@@ -166,14 +178,16 @@ The Git write-tool test uses `MCP_WORKSPACE_ROOT` when set; otherwise it default
 
 ## Workspace scope and safety
 
-- Default workspace root: `~/Documents/Coding`; it can be overridden with `MCP_WORKSPACE_ROOT`.
+- Default workspace root: `~/Documents/Coding`; the server can start if it is missing, `list_projects` returns an empty list, and an explicit `create_project` call initializes it. An explicitly configured `MCP_WORKSPACE_ROOT` must already exist.
 - Only direct child project directories are selectable.
 - Generated directories, symbolic links, and common credential-sensitive files are excluded.
 - File reads and writes are limited to 1 MB.
 - Filename and text searches inspect at most 10,000 files per request; text search also has a 50 MB read budget.
 - Search results report when a result or scan limit truncated the search and count inaccessible directories skipped during traversal.
 - Writes to existing files require explicit `overwrite=True`.
-- Git commands are limited to status, diff, log, branch listing, show, explicit file staging, committing staged changes, and pushing the current branch to `origin`.
+- Git operations are limited to status, diff, log, branch listing/creation/switching/merged-only deletion, show, explicit file staging, committing staged changes, pushing the current branch to `origin`, and bounded GitHub pull-request operations.
+- Pull-request tools require the GitHub CLI to be installed and authenticated. They do not push branches or merge pull requests.
+- `verify_project` checks Git status, whitespace errors in staged/unstaged diffs, and available VS Code diagnostics. It does not run project-defined commands or claim that tests/builds passed.
 - Staging accepts only explicitly named existing files (maximum 50 per call); bulk staging and credential-sensitive files are blocked.
 - Commit operates only on already staged changes, requires a single-line message, and skips local Git hooks.
 - Push always targets `origin`, rejects `main` and `master`, requires a credential-free HTTPS GitHub URL, and never uses force. Git credentials must be configured locally.
@@ -208,7 +222,7 @@ The main VS Code MCP Bridge project is licensed under the [MIT License](LICENSE)
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
 - The current PyInstaller output is a manager-only one-folder build; Python, the MCP server source/environment, and tunnel-client are separate prerequisites.
-- Automatic update installation is not enabled yet. The updater groundwork is not connected to startup or the manager UI; a release feed, trust model, and end-to-end update validation are still required before startup checks can work for portable users.
+- Packaged Windows builds now expose a manual **Check for updates** action. It checks the latest stable GitHub release for the current architecture, verifies the downloaded ZIP against its SHA-256 sidecar, validates the archive, and stages it beside the installation. After explicit confirmation, a detached helper closes the manager, swaps the installation, starts the new manager, and restores the previous folder if the new process exits during its initial startup check. Source/developer runs cannot self-update. The update flow still needs Windows end-to-end testing against a real published v0.11.0 release; install folders must be writable by the current user.
 - Tray support depends on pystray and Pillow and may be unavailable in unusual Windows desktop environments.
 - Startup registration is per-user and depends on the manager executable or source checkout remaining at the same path.
 - Path checks are application-level safeguards and are not a substitute for OS-level sandboxing. Filesystem race conditions remain possible.

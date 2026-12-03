@@ -45,7 +45,7 @@ jobs:
           if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
           $env:MCP_WORKSPACE_ROOT = Split-Path -Parent $PWD
 
-          & $python -m compileall -q server.py git_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+          & $python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
           & $python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
@@ -58,7 +58,7 @@ jobs:
           if ($releaseTag -and $releaseTag -notmatch '^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
             throw "Release tag must be a semantic version tag, such as v0.10.0."
           }
-          $version = if ($releaseTag) { $releaseTag -replace '^v', '' } else { "0.10.0-dev" }
+          $version = if ($releaseTag) { $releaseTag -replace '^v', '' } else { "0.11.0-dev" }
           .\package-windows.ps1 -Architecture amd64 -Version $version
           if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
       - name: Upload release asset
@@ -134,7 +134,7 @@ jobs:
           if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
           $env:MCP_WORKSPACE_ROOT = Split-Path -Parent $PWD
 
-          & $python -m compileall -q server.py git_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+          & $python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
           & $python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
@@ -147,7 +147,7 @@ jobs:
           if ($releaseTag -and $releaseTag -notmatch '^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
             throw "Release tag must be a semantic version tag, such as v0.10.0."
           }
-          $version = if ($releaseTag) { $releaseTag -replace '^v', '' } else { "0.10.0-dev" }
+          $version = if ($releaseTag) { $releaseTag -replace '^v', '' } else { "0.11.0-dev" }
           .\package-windows.ps1 -Architecture arm64 -Version $version
           if ($LASTEXITCODE -ne 0) { throw "ARM64 portable packaging failed." }
       - name: Upload release asset

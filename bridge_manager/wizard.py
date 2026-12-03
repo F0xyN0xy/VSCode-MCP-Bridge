@@ -20,6 +20,13 @@ from bridge_manager.credentials import has_runtime_key, store_runtime_key
 from bridge_manager.runtime import RuntimeManager
 from bridge_manager.startup import is_startup_enabled, set_startup_enabled
 from bridge_manager.tray import TrayController
+from bridge_manager.updates import (
+    ReleaseInfo,
+    UpdateError,
+    check_latest_release,
+    download_and_stage_update,
+    launch_update_helper,
+)
 
 TUNNELS_URL = "https://platform.openai.com/settings/organization/tunnels"
 RUNTIME_KEYS_URL = "https://platform.openai.com/settings/organization/api-keys"
@@ -68,6 +75,8 @@ class SetupWizard:
         self._start_pending = False
         self._stop_pending = False
         self._restart_pending = False
+        self._update_running = False
+        self._pending_update: tuple[ReleaseInfo, Path] | None = None
         self._last_log_size = -1
 
         self.tunnel_id = tk.StringVar()
@@ -208,6 +217,8 @@ class SetupWizard:
         utility_actions.pack(fill="x", pady=(0, 14))
         ttk.Button(utility_actions, text="Open log file", command=self._open_log).pack(side="left", padx=(0, 8))
         ttk.Button(utility_actions, text="Copy log", command=self._copy_log).pack(side="left", padx=(0, 8))
+        self.update_button = ttk.Button(utility_actions, text="Check for updates", command=self._check_for_updates)
+        self.update_button.pack(side="left", padx=(0, 8))
         self.report_button = ttk.Button(utility_actions, text="Report issue on GitHub", command=self._report_issue, state="disabled")
         self.report_button.pack(side="left")
 
@@ -443,6 +454,118 @@ class SetupWizard:
         self.status.set(message if success else f"Could not restart MCP session: {message}")
         self._refresh_status()
 
+    def _check_for_updates(self) -> None:
+        if self._update_running or self._closing:
+            return
+        self._update_running = True
+        self.update_button.configure(state="disabled")
+        self.status.set("Checking GitHub for a compatible stable release…")
+        threading.Thread(target=self._check_update_worker, daemon=True).start()
+
+    def _check_update_worker(self) -> None:
+        try:
+            release = check_latest_release(__version__)
+            error = None
+        except Exception as exc:
+            release, error = None, str(exc)
+        self.root.after(0, lambda: self._finish_update_check(release, error))
+
+    def _finish_update_check(
+        self, release: ReleaseInfo | None, error: str | None
+    ) -> None:
+        self._update_running = False
+        self.update_button.configure(state="normal")
+        if error:
+            self.status.set("Update check failed.")
+            messagebox.showwarning("Update check failed", error)
+            return
+        if release is None:
+            self.status.set(f"VS Code MCP Bridge {__version__} is up to date.")
+            messagebox.showinfo(
+                "No update available",
+                f"You're already using the latest stable version ({__version__}).",
+            )
+            return
+        if not getattr(sys, "frozen", False):
+            self.status.set(
+                f"Version {release.version} is available; source checkouts cannot self-update."
+            )
+            messagebox.showinfo(
+                "Update available",
+                f"VS Code MCP Bridge {release.version} is available.\n\n"
+                "This source/developer run cannot replace its own files. "
+                "Install the update using the packaged release instead.",
+            )
+            return
+        install_now = messagebox.askyesno(
+            "Update available",
+            f"VS Code MCP Bridge {release.version} is available.\n\n"
+            "Download and verify the matching Windows package now?",
+        )
+        if install_now:
+            self._stage_update(release)
+
+    def _stage_update(self, release: ReleaseInfo) -> None:
+        if self._update_running or self._closing:
+            return
+        self._update_running = True
+        self.update_button.configure(state="disabled")
+        self.status.set(f"Downloading and verifying version {release.version}…")
+        threading.Thread(
+            target=self._stage_update_worker, args=(release,), daemon=True
+        ).start()
+
+    def _stage_update_worker(self, release: ReleaseInfo) -> None:
+        try:
+            staged = download_and_stage_update(release, self.project_root)
+            error = None
+        except Exception as exc:
+            staged, error = None, str(exc)
+        self.root.after(
+            0, lambda: self._finish_update_stage(release, staged, error)
+        )
+
+    def _finish_update_stage(
+        self, release: ReleaseInfo, staged: Path | None, error: str | None
+    ) -> None:
+        self._update_running = False
+        self.update_button.configure(state="normal")
+        if error or staged is None:
+            self.status.set("Update download or verification failed.")
+            messagebox.showerror(
+                "Update could not be prepared",
+                error or "The update staging directory was not created.",
+            )
+            return
+        self._pending_update = (release, staged)
+        install_now = messagebox.askyesno(
+            "Update ready",
+            f"Version {release.version} has been downloaded, checksum-verified, "
+            "and staged.\n\n"
+            "Install it now? The tunnel session and manager will close, then "
+            "the updated manager will restart.",
+        )
+        if not install_now:
+            shutil.rmtree(staged.parent, ignore_errors=True)
+            self._pending_update = None
+            self.status.set("Staged update files were discarded; nothing was installed.")
+            return
+        try:
+            launch_update_helper(
+                staged,
+                self.project_root,
+                self._app_directory(),
+                os.getpid(),
+            )
+        except (OSError, UpdateError) as exc:
+            shutil.rmtree(staged.parent, ignore_errors=True)
+            self._pending_update = None
+            self.status.set("Could not start the update installer.")
+            messagebox.showerror("Update could not start", str(exc))
+            return
+        self.status.set("Installing the update and restarting…")
+        self._exit()
+
     def _read_log_tail(self, limit: int = 250) -> list[str]:
         if self.runtime is None or not self.runtime.log_path.exists():
             return []
@@ -519,10 +642,11 @@ class SetupWizard:
 
     def _refresh_status(self) -> None:
         running = self.runtime is not None and self.runtime.is_running
-        busy = self._doctor_running or self._start_pending or self._stop_pending or self._restart_pending
+        busy = self._doctor_running or self._start_pending or self._stop_pending or self._restart_pending or self._update_running
         self.start_button.configure(state="disabled" if running or busy else "normal")
         self.stop_button.configure(state="normal" if running and not busy else "disabled")
         self.restart_button.configure(state="normal" if running and not busy else "disabled")
+        self.update_button.configure(state="disabled" if busy else "normal")
         lines = self._read_log_tail()
         self._refresh_diagnostics(lines)
         self._refresh_log_view(lines)

@@ -38,9 +38,9 @@ These results do not establish support for every MCP client, Windows ARM64, or a
 
 ### 1. Release quality
 
-- Decide whether to publish a public release feed or use a secure authenticated design for updates. The current source repository is private, so anonymous startup release checks cannot access its metadata or assets.
+- The repository is public, so the updater can read stable release metadata and assets without requiring end users to authenticate with GitHub. Keep update checks user-initiated until the manual update flow has passed end-to-end testing.
 
-- Complete the v0.10.0 release-candidate review and run the complete documented test suite after the final edits.
+- Complete the v0.11.0 release-candidate review and run the complete documented test suite after the final edits.
 - Test tunnel stop, restart, disconnect, reconnect, and failure recovery.
 - Verify the downloaded GitHub release ZIP against its published SHA-256 checksum.
 - Keep release notes, checksums, third-party notices, and tested compatibility claims accurate.

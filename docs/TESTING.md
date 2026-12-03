@@ -17,10 +17,11 @@ If the virtual environment is not present, follow the setup steps in the main RE
 ## 2. Run automated checks
 
 ```powershell
-python -m compileall -q server.py git_tools.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
 python -m coverage run --branch --source=bridge_manager -m unittest discover -s tests -v
 python -m coverage report --show-missing
 python -m unittest discover -s tests -p "test_mcp_e2e.py" -v
+python -m unittest discover -s tests -p "test_git_workflow_tools.py" -v
 python -m unittest discover -s tests -p "test_updates.py" -v
 python test_server.py
 python test_git_write_tools.py
@@ -31,9 +32,11 @@ The isolated stdio E2E test launches a separate MCP server process with a tempor
 
 The CI coverage report measures the `bridge_manager` package while the setup-manager unit tests run. It is an initial visibility baseline, not a coverage threshold, and it does not measure the separate MCP server subprocesses or prove that every integration path is covered.
 
-The tool-annotation regression test also launches the real server over stdio in an isolated workspace. It verifies the complete 20-tool inventory, a display title for every tool, and explicit boolean values for `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Its expected classifications should be reviewed whenever a tool's behavior changes. These annotations are advisory client metadata, not security enforcement.
+The tool-annotation regression test also launches the real server over stdio in an isolated workspace. It verifies the complete 27-tool inventory, a display title for every tool, and explicit boolean values for `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint`. Its expected classifications should be reviewed whenever a tool's behavior changes. These annotations are advisory client metadata, not security enforcement.
 
-The update-module unit tests cover version parsing, release-asset selection, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or exercise the Windows folder-swap helper. The updater groundwork is not connected to startup or the manager UI, so these tests do not establish that automatic updates are available.
+The Git workflow integration test uses a disposable repository to check branch creation, dirty-tree switch refusal, switching, merged-only deletion, and project verification. It also verifies that the server starts when the default workspace does not yet exist and creates that directory only after an explicit project-creation request. Pull-request calls are checked for fail-closed behavior when no GitHub origin is configured; live GitHub API behavior requires a separately authenticated account and is not exercised by the offline suite.
+
+The update-module unit tests cover version parsing, release-asset selection, approved GitHub download hosts, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or execute the PowerShell folder-swap helper. The manager's manual update action is available only in packaged/frozen builds. Before release, test the exact published package by installing the previous release into a writable per-user folder, checking for v0.11.0, verifying the download, installing, and confirming that the updated manager and tunnel start correctly. Also test a controlled startup-failure build in a disposable folder to confirm rollback. Do not run rollback tests against a working installation.
 
 ## 3. Editor diagnostics and static checks
 
@@ -94,7 +97,7 @@ Before making encryption claims or implementing a new transport, map every hop b
 
 The current bridge does not implement application-level end-to-end encryption. A successful HTTPS connection is not, on its own, evidence of E2EE.
 
-## 8. v0.10.0 release-candidate test record
+## 8. v0.10.0 release test record (historical)
 
 The following results were reported from the Windows development machine for the current feature branch:
 
@@ -105,7 +108,7 @@ The following results were reported from the Windows development machine for the
 | `python -m unittest discover -s tests -p "test_tunnel_profile.py" -v` | One assertion failed; fix prepared | The test expected unescaped command quotes, while the generated YAML correctly escaped them. The assertion now checks the escaped representation; rerun it. |
 | `python -m unittest discover -s tests -p "test_updates.py" -v` | Not run yet | New tests for the updater groundwork; run before considering the module validated. |
 | `python test_git_write_tools.py` | Passed | Isolated Git write-tool checks passed, including credential-file, external-filter, protected-branch, and non-GitHub remote rejection. Rejected pushes did not change the local bare remote. |
-| `python test_server.py` | Passed | All 20 expected MCP tools were discovered and the integration checks completed successfully in the latest reported run. |
+| `python test_server.py` | Passed | The 20 tools present at the time of this earlier test record were discovered successfully. The inventory has since expanded; rerun this test to validate the current 27-tool inventory. |
 | `.\build.ps1` | Passed before latest UI changes | PyInstaller produced the Windows manager executable. Rebuild after current changes. |
 | `.\package-windows.ps1 -Architecture amd64` | Passed after isolation fix | Created `VSCodeMCPBridge-0.10.0-windows-amd64.zip`; SHA-256: `d450db8cb446009136be3fbcd1a428b3cc72e248190b6ae2561fde6cf2854be4`. Rebuild after the current restart/UI changes before release. |
 | `runtime\python.exe -s -m pip check` | Passed after isolation fix | Reported `No broken requirements found`; `sys.path` no longer included `%APPDATA%\Python\Python312\site-packages`. |
@@ -113,9 +116,9 @@ The following results were reported from the Windows development machine for the
 
 The portable package's first dependency installation exposed a Python user-site isolation issue: the embeddable interpreter was importing packages from `%APPDATA%\Python\Python312\site-packages`. The package builder and MCP launch profile were updated to use `-s`. The subsequent rebuild reported `No broken requirements found`, and the embedded interpreter's search paths no longer included the user-site directory. Do not uninstall unrelated packages from the user's global Python installation.
 
-Automatic update installation is not enabled. The updater groundwork is not connected to startup or the manager UI. Do not claim automatic update support until release discovery, asset trust and verification, installation, rollback, and clean-device testing are implemented.
+Manual update installation is now connected to the packaged manager UI, but it has not yet passed Windows end-to-end acceptance. The unit tests do not execute the detached PowerShell helper or prove rollback on a real Windows installation. Do not claim the updater is fully validated until the published-release and controlled rollback checks above pass.
 
-Before publishing v0.10.0, rerun the complete command list in section 2 after all release-candidate edits. Then verify the final GitHub release ZIP checksum and repeat the extracted-package smoke test against the exact artifact attached to the release. Do not treat the developer build or a locally generated ZIP as proof that the published release artifact is correct.
+These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.11.0 development branch. For v0.11.0, rerun the complete command list in section 2, rebuild both portable architectures through CI, and repeat the extracted-package smoke test against the exact artifacts attached to the release. Do not treat the developer build or a locally generated ZIP as proof that a published release artifact is correct.
 
 ## 9. Dependency security automation
 

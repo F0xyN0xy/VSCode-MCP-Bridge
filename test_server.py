@@ -4,9 +4,11 @@ import atexit
 import asyncio
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from mcp import Client
@@ -17,6 +19,27 @@ import server as bridge_server
 
 PROJECT_DIR = Path(__file__).resolve().parent
 SERVER_FILE = PROJECT_DIR / "server.py"
+
+def remove_temporary_tree(path: Path) -> None:
+    """Remove a test-owned directory and report cleanup failures."""
+    if not path.exists():
+        return
+
+    def retry_read_only(
+        function: Callable[[str], object],
+        target: str,
+        error_info: tuple[type[BaseException], BaseException, object],
+    ) -> None:
+        try:
+            os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+            function(target)
+        except OSError:
+            raise error_info[1]
+
+    shutil.rmtree(path, onerror=retry_read_only)
+    if path.exists():
+        raise OSError(f"Temporary MCP test directory was not removed: {path}")
+
 
 TEST_CONTENT = (
     "Hello from the VS Code MCP Bridge!\n"
@@ -34,9 +57,11 @@ async def main():
 
     test_directory = f"mcp-test-{uuid.uuid4().hex[:8]}"
     test_file = f"{test_directory}/hello.txt"
-    atexit.register(
-        shutil.rmtree, PROJECT_DIR / test_directory, ignore_errors=True
-    )
+    test_root = PROJECT_DIR / test_directory
+    def cleanup_test_root() -> None:
+        remove_temporary_tree(test_root)
+
+    atexit.register(cleanup_test_root)
 
     print("Connecting to MCP server over STDIO...")
 
@@ -74,6 +99,13 @@ async def main():
             "git_add",
             "git_commit",
             "git_push",
+            "git_create_branch",
+            "git_switch_branch",
+            "git_delete_branch",
+            "git_list_pull_requests",
+            "git_get_pull_request",
+            "git_create_pull_request",
+            "verify_project",
         }
 
         missing_tools = expected_tools - tool_names
@@ -267,12 +299,13 @@ async def main():
             junction_secret, encoding="utf-8"
         )
         junction_path = fixture_root / "outside-junction"
-        def cleanup_junction():
+        def cleanup_junction() -> None:
+            # Remove the junction itself first; never recursively walk through it.
             try:
                 junction_path.rmdir()
-            except OSError:
+            except FileNotFoundError:
                 pass
-            shutil.rmtree(junction_target, ignore_errors=True)
+            remove_temporary_tree(junction_target)
 
         atexit.register(cleanup_junction)
         junction_result = subprocess.run(
@@ -651,8 +684,12 @@ async def main():
         print("Updated content verified!")
 
 
+    cleanup_junction()
+    atexit.unregister(cleanup_junction)
+    cleanup_test_root()
+    atexit.unregister(cleanup_test_root)
     print("\nAll MCP integration tests passed!")
-    print("Temporary test directory cleaned up.")
+    print("Temporary test directory removed and verified.")
 
 
 if __name__ == "__main__":

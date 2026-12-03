@@ -46,10 +46,11 @@ Use `fix/short-description` for bug fixes and `docs/short-description` for docum
 Before opening a pull request:
 
 ```powershell
-python -m compileall -q server.py git_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
 python -m unittest discover -s tests -v
 python test_server.py
 python test_git_write_tools.py
+python -m unittest discover -s tests -p "test_git_workflow_tools.py" -v
 git diff --check
 ```
 

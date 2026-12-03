@@ -38,6 +38,13 @@ EXPECTED_TOOLS = {
     "git_push": (False, False, True, True),
     "vscode_diagnostics": (True, False, True, False),
     "vscode_diagnostic_summary": (True, False, True, False),
+    "git_create_branch": (False, False, False, False),
+    "git_switch_branch": (False, True, True, False),
+    "git_delete_branch": (False, True, False, False),
+    "git_list_pull_requests": (True, False, True, True),
+    "git_get_pull_request": (True, False, True, True),
+    "git_create_pull_request": (False, False, False, True),
+    "verify_project": (True, False, True, False),
 }
 HINT_FIELDS = (
     "readOnlyHint",
@@ -71,8 +78,10 @@ class MCPToolAnnotationTests(unittest.IsolatedAsyncioTestCase):
                     tool_payload = discovered[name].model_dump(by_alias=True)
                     self.assertTrue(tool_payload.get("title"), "Missing display title")
                     annotations = tool_payload.get("annotations")
-                    self.assertIsInstance(annotations, dict)
-                    self.assertTrue(EXPECTED_HINTS.issubset(annotations))
+                    if not isinstance(annotations, dict):
+                        self.fail(f"Tool {name} has no annotations object.")
+                    missing_hints = EXPECTED_HINTS.difference(annotations)
+                    self.assertFalse(missing_hints, f"Tool {name} is missing hints: {missing_hints}")
                     for field in HINT_FIELDS:
                         self.assertIs(type(annotations[field]), bool)
                     actual_values = tuple(annotations[field] for field in HINT_FIELDS)

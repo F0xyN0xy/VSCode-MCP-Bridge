@@ -27,7 +27,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -89,7 +89,7 @@ jobs:
     runs-on: windows-11-arm
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up static ARM64 OpenSSL for cryptography
         shell: pwsh
         run: |

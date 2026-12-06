@@ -44,7 +44,7 @@ jobs:
       - name: Validate native runner and select package version
         shell: powershell
         env:
-          PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
+          PACKAGE_VERSION_INPUT: ${{ github.event.inputs.package_version }}
           EXPECTED_ARCH: ${{ matrix.machine }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -55,6 +55,14 @@ jobs:
           $packageVersion = $env:PACKAGE_VERSION_INPUT
           if ($env:GITHUB_REF -like "refs/tags/v*") {
             $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
+          } elseif ([string]::IsNullOrWhiteSpace($packageVersion)) {
+            # Forgejo/act may omit workflow_dispatch inputs from the inputs
+            # context. Fall back to the version declared by the application.
+            $versionLine = Select-String -Path "bridge_manager/__init__.py" -Pattern '^__version__\s*=\s*["'']([^"'']+)["'']'
+            if (-not $versionLine) {
+              throw "Could not determine package version from bridge_manager/__init__.py."
+            }
+            $packageVersion = $versionLine.Matches[0].Groups[1].Value
           }
           if ($packageVersion -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
             throw "Package version must be semantic, for example 0.12.0 or 0.12.0-rc.1."

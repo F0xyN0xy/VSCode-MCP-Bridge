@@ -45,7 +45,7 @@ jobs:
 
       - name: Validate native runner and select package version
         env:
-          PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
+          PACKAGE_VERSION_INPUT: ${{ github.event.inputs.package_version }}
           EXPECTED_MACHINE: ${{ matrix.machine }}
         run: |
           set -euo pipefail
@@ -66,6 +66,26 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           else
             VERSION="$PACKAGE_VERSION_INPUT"
+          fi
+          if [[ -z "$VERSION" ]]; then
+            # Forgejo/act may omit workflow_dispatch inputs from the inputs
+            # context. Fall back to the version declared by the application.
+            VERSION="$(python3.12 - <<'PY'
+          import ast
+          from pathlib import Path
+
+          tree = ast.parse(Path("bridge_manager/__init__.py").read_text(encoding="utf-8"))
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and any(
+                  isinstance(target, ast.Name) and target.id == "__version__"
+                  for target in node.targets
+              ):
+                  print(ast.literal_eval(node.value))
+                  break
+          else:
+              raise SystemExit("Could not determine package version from bridge_manager/__init__.py.")
+          PY
+            )"
           fi
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
             echo "Invalid package version: $VERSION" >&2

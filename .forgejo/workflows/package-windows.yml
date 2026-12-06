@@ -109,7 +109,20 @@ jobs:
           & $python test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
 
-          .\package-windows.ps1 -Architecture "${{ matrix.arch }}" -Version $env:PACKAGE_VERSION -SkipManagerBuild
+          # Resolve the version inside this step instead of depending on
+          # GITHUB_ENV propagation between Forgejo/act steps.
+          $packageVersion = $env:PACKAGE_VERSION
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          if ([string]::IsNullOrWhiteSpace($packageVersion)) {
+            $packageVersion = (& $python -c "from bridge_manager import __version__; print(__version__)").Trim()
+          }
+          if ($packageVersion -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+            throw "Invalid package version for Windows portable build: '$packageVersion'."
+          }
+          Write-Host "Packaging version: $packageVersion"
+          .\package-windows.ps1 -Architecture "${{ matrix.arch }}" -Version $packageVersion -SkipManagerBuild
           if ($LASTEXITCODE -ne 0) { throw "Windows portable packaging failed." }
 
       - name: Compile architecture-neutral Inno Setup bootstrap installer
@@ -117,7 +130,20 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          .\build-installer.ps1 -AppVersion $env:PACKAGE_VERSION
+          # Resolve the version in this step; do not rely on cross-step env
+          # persistence, which may be absent in Forgejo/act runners.
+          $packageVersion = $env:PACKAGE_VERSION
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          if ([string]::IsNullOrWhiteSpace($packageVersion)) {
+            $packageVersion = (& .\.venv\Scripts\python.exe -c "from bridge_manager import __version__; print(__version__)").Trim()
+          }
+          if ($packageVersion -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+            throw "Invalid package version for Windows setup installer: '$packageVersion'."
+          }
+          Write-Host "Building setup installer version: $packageVersion"
+          .\build-installer.ps1 -AppVersion $packageVersion
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer compilation failed." }
 
       - name: Upload Windows portable package

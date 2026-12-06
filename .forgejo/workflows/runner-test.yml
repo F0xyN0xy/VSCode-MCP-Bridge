@@ -1,0 +1,19 @@
+name: Windows Runner Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify-windows-runner:
+    name: Verify native Windows host
+    runs-on: windows-amd64
+    steps:
+      - name: Report runner environment
+        shell: powershell
+        run: |
+          Write-Output "Forgejo Windows runner is executing a job."
+          Write-Output "OS: $([System.Runtime.InteropServices.RuntimeInformation]::OSDescription)"
+          Write-Output "Architecture: $env:PROCESSOR_ARCHITECTURE"
+          Write-Output "PowerShell: $($PSVersionTable.PSVersion)"
+          Write-Output "Computer: $env:COMPUTERNAME"
+          Write-Output "Workspace: $env:GITHUB_WORKSPACE"

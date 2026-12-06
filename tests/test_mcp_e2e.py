@@ -133,6 +133,42 @@ class MCPStdioEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(escaped_write.is_error)
                 self.assertFalse((Path(workspace) / "outside.txt").exists())
 
+                # Expected filesystem validation failures must be ordinary MCP
+                # tool errors, never UnexpectedToolError tracebacks.
+                traversal_directory = await client.call_tool(
+                    "create_directory",
+                    {"project": project_name, "path": "../outside"},
+                )
+                self.assertTrue(traversal_directory.is_error)
+                self.assertIn(
+                    "Parent-directory traversal",
+                    str(traversal_directory.content),
+                )
+                self.assertNotIn("Traceback", str(traversal_directory.content))
+
+                blocked_secret = Path(workspace) / project_name / ".env"
+                blocked_secret.write_text("TOKEN=do-not-read", encoding="utf-8")
+                secret_read = await client.call_tool(
+                    "read_file",
+                    {"project": project_name, "path": ".env"},
+                )
+                self.assertTrue(secret_read.is_error)
+                self.assertIn(
+                    "credential-sensitive",
+                    str(secret_read.content),
+                )
+                self.assertNotIn("Traceback", str(secret_read.content))
+
+                oversized = Path(workspace) / project_name / "oversized.txt"
+                oversized.write_bytes(b"x" * (1024 * 1024 + 1))
+                oversized_read = await client.call_tool(
+                    "read_file",
+                    {"project": project_name, "path": "oversized.txt"},
+                )
+                self.assertTrue(oversized_read.is_error)
+                self.assertIn("1 MB read limit", str(oversized_read.content))
+                self.assertNotIn("Traceback", str(oversized_read.content))
+
             # Exiting the Client context must stop the child MCP server.
             self.assertTrue(project_path.is_dir())
 

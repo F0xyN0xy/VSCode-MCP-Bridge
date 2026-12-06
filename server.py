@@ -11,6 +11,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from tool_errors import user_facing_errors
+
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -452,6 +454,7 @@ def validate_project_name(name: str) -> str:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def create_project(name: str) -> dict[str, str]:
     """Create a new project directory directly inside the configured workspace root."""
     name = validate_project_name(name)
@@ -490,6 +493,7 @@ def create_project(name: str) -> dict[str, str]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def list_projects() -> list[dict[str, str]]:
     """List project directories directly inside Documents/Coding."""
 
@@ -508,6 +512,7 @@ def list_projects() -> list[dict[str, str]]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def list_files(
     project: str,
     subpath: str = ".",
@@ -610,6 +615,7 @@ def list_files(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def read_file(project: str, path: str) -> dict[str, str | int]:
     """Read a UTF-8 text file inside a project."""
 
@@ -657,6 +663,7 @@ def read_file(project: str, path: str) -> dict[str, str | int]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def create_directory(project: str, path: str) -> dict[str, str]:
     """Create one new directory inside a project."""
 
@@ -684,6 +691,7 @@ def create_directory(project: str, path: str) -> dict[str, str]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def write_file(
     project: str,
     path: str,
@@ -763,6 +771,7 @@ def write_file(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def search_files(
     query: str,
     project: str | None = None,
@@ -841,6 +850,7 @@ def search_files(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def search_text(
     query: str,
     project: str | None = None,
@@ -973,6 +983,7 @@ def search_text(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def get_project_tree(
     project: str,
     subpath: str = ".",
@@ -1070,6 +1081,7 @@ def get_project_tree(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
 def get_file_info(project: str, path: str) -> dict:
     """Return basic metadata about a file without reading its contents."""
 

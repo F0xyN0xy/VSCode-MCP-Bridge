@@ -4,6 +4,12 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 
 ## [0.12.0] - Unreleased
 
+### Added
+
+- Add a desktop-manager CLI for version, status, configuration validation, diagnostics, and log inspection.
+- Add a privacy-conscious JSONL activity history for MCP tool calls and manager lifecycle events, with a dedicated Activity Log view.
+- Add a headless Linux MCP server package for native AMD64 and ARM64, plus a Forgejo Actions matrix workflow that builds and uploads architecture-specific archives and SHA-256 checksums.
+
 ### Fixed
 
 - Return concise MCP errors when a selected project disappears or an invalid project name is supplied, instead of exposing filesystem tracebacks.
@@ -11,11 +17,13 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 - Preserve saved tunnel configuration during package relocation while continuing to validate the workspace directory and configuration fields.
 - Keep the dashboard's control-plane state accurate when dispatcher activity confirms a connection, even after older log entries leave the visible log tail.
 - Show actionable guidance when a Git commit is attempted without repository-local author identity.
+- Convert expected tool validation and operation failures into concise MCP errors rather than exposing raw tracebacks.
 
 ### Improved
 
 - Add regression coverage for stale project selections, packaged-component detection, saved-configuration migration, tunnel readiness diagnostics, and missing Git author identity.
 - Use Forgejo Actions on the self-hosted Windows runner for Windows package and installer builds.
+- Document the Linux server-only scope separately from the Windows desktop manager and installer.
 
 ## [0.11.0] - 2026-12-03
 

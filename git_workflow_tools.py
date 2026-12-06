@@ -18,6 +18,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from activity_log import activity_logged
+
 from vscode_diagnostics import get_vscode_diagnostic_summary
 
 
@@ -279,6 +281,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_create_branch(project: str, branch_name: str, start_point: str = "HEAD") -> dict:
         """Create a local branch without switching to it; start_point defaults to the current commit."""
         name = validate_branch_name(branch_name)
@@ -299,6 +302,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_switch_branch(project: str, branch_name: str) -> dict:
         """Switch to an existing local branch; refuses to switch with any staged, modified, or untracked files."""
         name = validate_branch_name(branch_name)
@@ -331,6 +335,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_delete_branch(project: str, branch_name: str) -> dict:
         """Delete a local branch only if it is merged; protected and current branches cannot be deleted."""
         name = validate_branch_name(branch_name)
@@ -352,6 +357,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=True,
         ),
     )
+    @activity_logged
     def git_list_pull_requests(project: str, state: str = "open", max_results: int = 20) -> dict:
         """List GitHub pull requests for origin; state must be open, closed, or all."""
         if state not in {"open", "closed", "all"}:
@@ -373,6 +379,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=True,
         ),
     )
+    @activity_logged
     def git_get_pull_request(project: str, number: int) -> dict:
         """Get the current state and metadata for one GitHub pull request."""
         if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= 2_000_000_000:
@@ -390,6 +397,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=True,
         ),
     )
+    @activity_logged
     def git_create_pull_request(
         project: str,
         title: str,
@@ -427,6 +435,7 @@ def register_git_workflow_tools(server, get_project: Callable) -> None:
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def verify_project(project: str) -> dict:
         """Call after editing a project: check Git status, staged/unstaged whitespace errors, and current VS Code diagnostics; does not execute project tests."""
         root = resolve_repository(project)

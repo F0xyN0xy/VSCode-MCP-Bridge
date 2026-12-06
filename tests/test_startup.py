@@ -20,7 +20,7 @@ class StartupCommandTests(unittest.TestCase):
     @patch("sys.executable", r"C:\Python\python.exe")
     def test_source_command_sets_project_path_before_import(self):
         command = startup_command(Path("C:/Coding/VSCode-MCP-Bridge"))
-        self.assertIn("bridge_manager.wizard", command)
+        self.assertIn("bridge_manager.desktop", command)
         # Windows command-line quoting escapes the backslashes inside -c code.
         self.assertIn(r"C:\\Coding\\VSCode-MCP-Bridge", command)
         self.assertIn("-c", command)

@@ -10,6 +10,8 @@ from typing import Any
 
 from mcp.types import ToolAnnotations
 
+from activity_log import activity_logged
+
 MAX_DIAGNOSTICS_FILE_SIZE = 2 * 1024 * 1024
 MAX_DIAGNOSTIC_RESULTS = 200
 STALE_AFTER_SECONDS = 15 * 60
@@ -210,6 +212,7 @@ def register_vscode_diagnostics_tools(server, get_project) -> None:
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def vscode_diagnostics(project: str, severity: str = "all", max_results: int = 100) -> dict[str, Any]:
         """Read VS Code Problems for a project, filtered by error, warning, information, hint, or all."""
         return get_vscode_diagnostics(get_project, project, severity, max_results)
@@ -223,6 +226,7 @@ def register_vscode_diagnostics_tools(server, get_project) -> None:
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def vscode_diagnostic_summary(project: str) -> dict[str, Any]:
         """Summarize VS Code Problems counts and snapshot freshness for a project."""
         return get_vscode_diagnostic_summary(get_project, project)

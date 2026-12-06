@@ -89,6 +89,10 @@ class RuntimeManagerTests(unittest.TestCase):
         args, kwargs = popen.call_args
         self.assertEqual(args[0][1:3], ["run", "--profile-file"])
         self.assertEqual(kwargs["env"]["MCP_WORKSPACE_ROOT"], str(self.workspace))
+        self.assertEqual(
+            kwargs["env"]["MCP_ACTIVITY_LOG"],
+            str(self.root / "app" / "logs" / "agent-activity.jsonl"),
+        )
         self.assertEqual(kwargs["env"]["CONTROL_PLANE_API_KEY"], "runtime-test-key")
         self.assertNotIn("OPENAI_ADMIN_KEY", kwargs["env"])
         self.assertNotIn("AWS_SECRET_ACCESS_KEY", kwargs["env"])

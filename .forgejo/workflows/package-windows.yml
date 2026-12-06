@@ -8,9 +8,12 @@ on:
         required: true
         type: string
         default: "0.12.0"
+  push:
+    tags:
+      - "v*"
 
 concurrency:
-  group: package-windows-amd64
+  group: package-windows-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -31,12 +34,16 @@ jobs:
       - name: Build, test and create portable package
         shell: powershell
         env:
-          PACKAGE_VERSION: ${{ inputs.package_version }}
+          PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
         run: |
           $ErrorActionPreference = "Stop"
           $env:MCP_WORKSPACE_ROOT = $env:GITHUB_WORKSPACE
+          $packageVersion = $env:PACKAGE_VERSION_INPUT
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
+          }
 
-          if ($env:PACKAGE_VERSION -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+          if ($packageVersion -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
             throw "Package version must be semantic, for example 0.12.0 or 0.12.0-rc.1."
           }
 
@@ -68,22 +75,26 @@ jobs:
           & $python test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
 
-          .\package-windows.ps1 -Architecture amd64 -Version $env:PACKAGE_VERSION
+          .\package-windows.ps1 -Architecture amd64 -Version $packageVersion -SkipManagerBuild
           if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
 
       - name: Compile Inno Setup bootstrap installer
         shell: powershell
         env:
-          PACKAGE_VERSION: ${{ inputs.package_version }}
+          PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
         run: |
           $ErrorActionPreference = "Stop"
-          .\build-installer.ps1 -AppVersion $env:PACKAGE_VERSION
+          $packageVersion = $env:PACKAGE_VERSION_INPUT
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          .\build-installer.ps1 -AppVersion $packageVersion
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer compilation failed." }
 
       - name: Upload Windows build artifacts
         uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
-          name: VSCodeMCPBridge-Windows-AMD64-${{ inputs.package_version }}
+          name: VSCodeMCPBridge-Windows-AMD64-${{ github.run_id }}
           path: |
             VSCode-MCP-Bridge/dist/release/*.zip
             VSCode-MCP-Bridge/dist/release/*.sha256

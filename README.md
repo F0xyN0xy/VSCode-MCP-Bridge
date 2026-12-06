@@ -4,7 +4,7 @@
 [![M8ven Score](https://m8ven.ai/badge/mcp/f0xyn0xy/vscode-mcp-bridge)](https://m8ven.ai/mcp/f0xyn0xy/vscode-mcp-bridge?s=readme)
 [![CI](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
-![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
+![Platforms: Windows and Linux server](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20server-informational)
 ![MCP SDK 2.x](https://img.shields.io/badge/MCP%20SDK-2.x-6A5ACD)
 ![Version 0.12.0](https://img.shields.io/badge/version-0.12.0-informational)
 ![Project status: In development](https://img.shields.io/badge/status-in%20development-orange)
@@ -12,18 +12,20 @@
 [![Privacy Policy](https://img.shields.io/badge/privacy-policy-blue)](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/blob/main/PRIVACY.md)
 [![Contributing](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
 
-A local Model Context Protocol (MCP) server and Windows desktop manager for inspecting and editing projects inside a restricted Windows `Documents/Coding` workspace.
+A local Model Context Protocol (MCP) server and Windows desktop manager for inspecting and editing projects inside a restricted `Documents/Coding` workspace. A headless Linux server package is also provided for AMD64; the desktop manager remains Windows-only.
 
-> **Project status:** Active development. The current implementation is designed for a single-user local Windows development environment. It is not intended to be exposed directly to untrusted networks.
+> **Project status:** Active development. The Windows desktop manager targets a single-user local Windows development environment; the Linux distribution is a headless local MCP server. Neither is intended to be exposed directly to untrusted networks.
 
 ## Contents
 
 - [Features](#features)
 - [MCP client configuration](docs/CLIENTS.md)
+- [Command-line interface](docs/CLI.md)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Run locally](#run-locally)
 - [Build the Windows manager and installer](#build-the-windows-manager-and-installer)
+- [Build the Linux server package](docs/LINUX.md)
 - [Run integration tests](#run-integration-tests)
 - [End-to-end testing guide](docs/TESTING.md)
 - [Workspace scope and safety](#workspace-scope-and-safety)
@@ -84,23 +86,31 @@ Git access is implemented as a fixed allowlist of Git operations. There is no ar
 - Minimize the manager to the Windows notification area.
 - Optionally launch the manager at sign-in for the current Windows user.
 
+### Agent activity and CLI
+
+The desktop manager records MCP tool calls and manager lifecycle events in a local JSONL activity log at `%APPDATA%\VSCodeMCPBridge\logs\agent-activity.jsonl`. The Activity Log page shows tool names, selected safe arguments, outcomes, durations, and short result summaries. File contents and arbitrary tool payloads are not recorded; common secret patterns are redacted. Raw tunnel-client output remains available as a separate view.
+
+The source-mode manager also provides a CLI for version, status, configuration validation, diagnostics, and log inspection. See [docs/CLI.md](docs/CLI.md). The manager CLI and its process/credential checks are Windows-specific.
+
 ### MCP tool metadata
 
 All 27 MCP tools publish a human-readable display title and explicit behavioral hints for read-only access, potentially destructive changes, idempotency, and interaction with external systems. These hints help compatible clients present actions more clearly; they are advisory metadata, not security controls. The server-side workspace and Git restrictions remain authoritative.
 
 ## Requirements
 
-- Windows 10/11 on AMD64 (Intel/AMD PCs) or ARM64 (Windows on Arm).
-- Internet access to download the matching package from GitHub during installation.
+- Windows 10/11 on AMD64 (Intel/AMD PCs) for the desktop manager and installer.
+- Linux AMD64 (`x86_64`) for the headless MCP server package.
+- Current prebuilt Forgejo packages target AMD64 only; 32-bit and ARM64 artifacts are not produced.
+- Internet access for the Windows installer and updater to download matching packages from GitHub. Linux packages are produced as Forgejo workflow artifacts and must be downloaded from the Forgejo run unless manually attached to a release.
 - Git available on `PATH` for the Git tools.
 - GitHub CLI (`gh`) installed and authenticated with `gh auth login` (optional; required only for pull-request tools).
-- Python 3.12 or newer only for source-mode operation.
+- Python 3.12 or newer is required for Linux server packages and source-mode operation; the Windows portable installer includes its own runtime.
 
-The published Windows installer includes the Python runtime, MCP dependencies, desktop manager, MCP server and matching official OpenAI tunnel-client. Pillow and pystray are included in the packaged manager. A separate Python installation and manual tunnel-client download are only needed for source/developer setups.
+The published Windows installer includes the Python runtime, MCP dependencies, desktop manager, MCP server and matching official OpenAI tunnel-client. Pillow and pystray are included in the packaged manager. The Linux archive is a separate headless MCP server package with architecture-specific Python dependencies; it does not include the desktop manager or tunnel-client. See [the Linux package guide](docs/LINUX.md).
 
 ## Installation
 
-**Recommended: use the Windows installer.** Download `VSCodeMCPBridge-Setup.exe` from the [latest GitHub release](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/releases/latest). It is a small Inno Setup bootstrapper: it detects the native Windows architecture (AMD64 for Intel/AMD PCs, or ARM64 for Windows on ARM), downloads the matching Bridge ZIP from this repository's latest stable release, verifies its SHA-256 checksum, and installs it for the current Windows user. Administrator privileges are not required. The downloaded package contains the matching official OpenAI tunnel-client and its companion executable.
+**Recommended: use the Windows installer.** Download `VSCodeMCPBridge-Setup.exe` from the [latest GitHub release](https://github.com/F0xyN0xy/VSCode-MCP-Bridge/releases/latest). It is a small Inno Setup bootstrapper: it detects native Windows AMD64 (Intel/AMD PCs), downloads the matching Bridge ZIP from this repository's latest stable release, verifies its SHA-256 checksum, and installs it for the current Windows user. Administrator privileges are not required. The downloaded package contains the matching official OpenAI tunnel-client and its companion executable.
 
 The installer needs an internet connection and GitHub release assets must be available. If a release is still being packaged, wait until the Forgejo packaging run has completed and the reviewed ZIP plus checksum have been attached to the GitHub release. The portable ZIPs can also be installed manually.
 
@@ -165,7 +175,7 @@ Output: `dist\VSCodeMCPBridge\VSCodeMCPBridge.exe`. This is a PyInstaller one-fo
 .\package-windows.ps1 -Architecture amd64 -Version 0.12.0
 ```
 
-Run on a native ARM64 Windows runner with `-Architecture arm64` for the ARM64 package. The package builder assembles the manager, embedded Python runtime, MCP server files, and official OpenAI tunnel-client archive. It creates a versioned ZIP and SHA-256 sidecar in `dist\release`. The tunnel-client version remains explicitly pinned in `package-windows.ps1`; update it only after checking that the matching Windows AMD64 and ARM64 release archives are available and compatible.
+The package builder assembles the manager, embedded Python runtime, MCP server files, and official OpenAI tunnel-client archive. It resolves the newest stable upstream release that contains the matching Windows AMD64 full-client ZIP, verifies the ZIP against the release's `SHA256SUMS.txt`, and records the selected version and checksum in `TUNNEL-CLIENT-METADATA.txt`. It creates a versioned ZIP and SHA-256 sidecar in `dist\release`.
 
 **3. Inno Setup bootstrap installer**
 
@@ -177,9 +187,13 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3+ or 7, then run:
 
 Output: `dist\installer\VSCodeMCPBridge-Setup.exe` and its SHA-256 sidecar. The installer itself is architecture-neutral. At install time, `installer\bootstrap.ps1` detects native Windows architecture, selects the matching portable ZIP from the latest stable GitHub release, verifies the ZIP checksum, validates archive paths and required files, and installs the package under the current user's LocalAppData Programs directory. The existing manager configuration remains under `%APPDATA%\VSCodeMCPBridge`, outside the application folder.
 
-The Forgejo Actions **Package Windows** workflow builds, tests, and packages the Windows AMD64 release on the self-hosted `windows-amd64` runner. It publishes the portable ZIP, SHA-256 sidecar, bootstrap installer, and installer checksum as run artifacts; it does not publish a GitHub release. After reviewing the artifacts, attach the required files to a GitHub release if you want the public installer and in-app updater to discover that version. GitHub Actions remains responsible for repository CI and VS Code extension publishing.
+The Forgejo Actions **Package Windows** workflow builds, tests, and packages the Windows AMD64 release on the self-hosted `windows-amd64` runner when manually dispatched or when a `v*` tag is pushed. It publishes the portable ZIP, SHA-256 sidecar, bootstrap installer, and installer checksum as run artifacts; it does not publish a GitHub release. After reviewing the artifacts, attach the required files to a GitHub release if you want the public installer and in-app updater to discover that version. GitHub Actions remains responsible for repository CI and VS Code extension publishing.
 
 The installer requires an internet connection and a published stable release with the matching architecture ZIP and checksum. It does not elevate privileges. Close the Bridge manager before reinstalling or upgrading. Review third-party notices and test the installer on clean Windows systems of each supported architecture before publishing a release.
+
+## Build the Linux server package
+
+The current Forgejo Linux workflow builds the headless MCP server for native AMD64 systems. It does not attempt to cross-compile the Windows desktop manager. See [docs/LINUX.md](docs/LINUX.md) for local build instructions, package contents, client configuration, and limitations. The Forgejo Actions **Package Linux** workflow expects a native `linux-amd64` runner and uploads a versioned `.tar.gz` archive with a SHA-256 sidecar as a workflow artifact. It does not publish a release automatically.
 
 ## Run integration tests
 
@@ -225,7 +239,7 @@ Security is a core design concern, but these application-level checks are not a 
 - Read [SECURITY.md](SECURITY.md) for supported versions and responsible vulnerability reporting.
 - Do not expose this server or its tunnel endpoint to an untrusted network.
 - Keep API keys, tunnel credentials, access tokens, and other secrets out of source control, logs, screenshots, and issue reports.
-- Use a dedicated, least-privilege Windows account and restrict filesystem permissions where practical.
+- Use a dedicated, least-privilege OS account and restrict filesystem permissions where practical.
 - Review proposed file changes and Git operations before allowing them to affect important projects.
 - The bridge intentionally has no arbitrary shell or command-execution tool.
 - The Runtime API key is held by the manager and tunnel-client process; the MCP launcher removes tunnel/API credential variables before starting the MCP server.
@@ -245,6 +259,7 @@ The main VS Code MCP Bridge project is licensed under the [MIT License](LICENSE)
 ## Known limitations
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
+- Linux support currently covers the headless MCP server only. The desktop manager, Windows Credential Manager integration, Windows tray controls, updater, and bundled tunnel-client orchestration are not included in Linux archives.
 - The PyInstaller developer output is manager-only. The Inno Setup installer downloads a complete matching package from the latest stable GitHub release; a published release must contain both the architecture-specific ZIP and its SHA-256 sidecar.
 - Packaged Windows builds now expose a manual **Check for updates** action. It checks the latest stable GitHub release for the current architecture, verifies the downloaded ZIP against its SHA-256 sidecar, validates the archive, and stages it beside the installation. After explicit confirmation, a detached helper closes the manager, swaps the installation, starts the new manager, and restores the previous folder if the new process exits during its initial startup check. Source/developer runs cannot self-update. The update flow still needs Windows end-to-end testing against a real published v0.12.0 release; install folders must be writable by the current user.
 - Tray support depends on pystray and Pillow and may be unavailable in unusual Windows desktop environments.

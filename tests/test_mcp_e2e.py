@@ -72,6 +72,18 @@ class MCPStdioEndToEndTests(unittest.IsolatedAsyncioTestCase):
                 read_payload = read_back.structured_content or read_back.content
                 self.assertIn("MCP E2E passed", str(read_payload))
 
+                # Issue #28: get_project_tree must return a concise tool error
+                # when the selected subpath exists but is a file, not a folder.
+                file_as_tree = await client.call_tool(
+                    "get_project_tree",
+                    {"project": project_name, "subpath": "src/main.py"},
+                )
+                self.assertTrue(file_as_tree.is_error)
+                file_as_tree_message = str(file_as_tree.content)
+                self.assertIn("not a directory", file_as_tree_message.lower())
+                self.assertNotIn("Traceback", file_as_tree_message)
+                self.assertNotIn("UnexpectedToolError", file_as_tree_message)
+
                 duplicate = await client.call_tool(
                     "create_project", {"name": project_name}
                 )

@@ -89,7 +89,9 @@ The package script downloads the pinned embeddable Python runtime and tunnel-cli
 8. Repeat the manual desktop and tunnel acceptance steps.
 9. Record any missing dependency, setup prompt, architecture issue, or shutdown failure.
 
-ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The current Forgejo workflow builds AMD64 only; it does not provision an ARM64 runner or produce ARM64 artifacts. The former GitHub ARM64 job's static OpenSSL provisioning is no longer automated, so a manual ARM64 build must arrange compatible cryptography/OpenSSL build dependencies. Do not claim ARM64 support from a successful x64 build; a native ARM64 package build and a clean-device package smoke test must pass.
+Windows ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The Windows Forgejo packaging workflow currently targets its configured `windows-amd64` runner; Windows ARM64 remains a separate native build and clean-device acceptance requirement.
+
+Linux packaging is separate and covers the headless MCP server only. Follow [docs/LINUX.md](LINUX.md). The Forgejo Linux workflow expects native `linux-amd64` and `linux-arm64` runners, checks `uname -m`, runs Linux-compatible server tests, vendors Python dependencies on the matching architecture, and uploads `.tar.gz` packages with SHA-256 sidecars. It does not build the Windows manager or create a release automatically.
 
 ## 7. Encryption and privacy review
 
@@ -118,7 +120,7 @@ The portable package's first dependency installation exposed a Python user-site 
 
 Manual update installation is now connected to the packaged manager UI, but it has not yet passed Windows end-to-end acceptance. The unit tests do not execute the detached PowerShell helper or prove rollback on a real Windows installation. Do not claim the updater is fully validated until the published-release and controlled rollback checks above pass.
 
-These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.12.0 development branch. For v0.12.0, rerun the complete command list in section 2, build the AMD64 package through Forgejo Actions, and repeat the extracted-package smoke test against the exact artifacts attached to the GitHub release. ARM64 packaging requires a native ARM64 Windows runner and is not covered by the current Forgejo workflow. Do not treat the developer build or a locally generated ZIP as proof that a published release artifact is correct.
+These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.12.0 development branch. For v0.12.0, rerun the complete command list in section 2, build the Windows AMD64 package through Forgejo Actions, and repeat the extracted-package smoke test against the exact artifacts attached to the GitHub release. Windows ARM64 packaging still requires a native ARM64 Windows runner. Linux AMD64/ARM64 server packages use the separate workflow described above. Do not treat the developer build or a locally generated archive as proof that a published release artifact is correct.
 
 ## 9. Dependency security automation
 

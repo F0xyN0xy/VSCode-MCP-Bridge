@@ -18,11 +18,32 @@ class BundledComponentDetectionTests(unittest.TestCase):
             for path in (server, python, tunnel, cloudflared):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"test")
+            for name in (
+                "activity_log.py", "tool_errors.py", "git_tools.py",
+                "git_workflow_tools.py", "vscode_diagnostics.py",
+            ):
+                (server.parent / name).write_text("# test dependency", encoding="utf-8")
 
             self.assertEqual(
                 _find_bundled_components(root),
                 (server, python, tunnel),
             )
+
+    def test_does_not_mark_server_with_missing_dependency_as_bundled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for relative in (
+                "server/server.py",
+                "runtime/python.exe",
+                "tunnel-client.exe",
+                "cloudflared.exe",
+            ):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"test")
+
+            self.assertIsNone(_find_bundled_components(root))
+
 
     def test_does_not_mark_partial_runtime_as_bundled(self):
         with tempfile.TemporaryDirectory() as temporary:

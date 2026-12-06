@@ -13,6 +13,8 @@ from mcp.types import ToolAnnotations
 
 from tool_errors import user_facing_errors
 
+from activity_log import activity_logged
+
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -455,6 +457,7 @@ def validate_project_name(name: str) -> str:
     ),
 )
 @user_facing_errors
+@activity_logged
 def create_project(name: str) -> dict[str, str]:
     """Create a new project directory directly inside the configured workspace root."""
     name = validate_project_name(name)
@@ -494,6 +497,7 @@ def create_project(name: str) -> dict[str, str]:
     ),
 )
 @user_facing_errors
+@activity_logged
 def list_projects() -> list[dict[str, str]]:
     """List project directories directly inside Documents/Coding."""
 
@@ -513,6 +517,7 @@ def list_projects() -> list[dict[str, str]]:
     ),
 )
 @user_facing_errors
+@activity_logged
 def list_files(
     project: str,
     subpath: str = ".",
@@ -616,6 +621,7 @@ def list_files(
     ),
 )
 @user_facing_errors
+@activity_logged
 def read_file(project: str, path: str) -> dict[str, str | int]:
     """Read a UTF-8 text file inside a project."""
 
@@ -664,6 +670,7 @@ def read_file(project: str, path: str) -> dict[str, str | int]:
     ),
 )
 @user_facing_errors
+@activity_logged
 def create_directory(project: str, path: str) -> dict[str, str]:
     """Create one new directory inside a project."""
 
@@ -692,6 +699,7 @@ def create_directory(project: str, path: str) -> dict[str, str]:
     ),
 )
 @user_facing_errors
+@activity_logged
 def write_file(
     project: str,
     path: str,
@@ -772,6 +780,7 @@ def write_file(
     ),
 )
 @user_facing_errors
+@activity_logged
 def search_files(
     query: str,
     project: str | None = None,
@@ -851,6 +860,7 @@ def search_files(
     ),
 )
 @user_facing_errors
+@activity_logged
 def search_text(
     query: str,
     project: str | None = None,
@@ -984,6 +994,7 @@ def search_text(
     ),
 )
 @user_facing_errors
+@activity_logged
 def get_project_tree(
     project: str,
     subpath: str = ".",
@@ -1082,6 +1093,7 @@ def get_project_tree(
     ),
 )
 @user_facing_errors
+@activity_logged
 def get_file_info(project: str, path: str) -> dict:
     """Return basic metadata about a file without reading its contents."""
 

@@ -10,6 +10,8 @@ from typing import Callable
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from activity_log import activity_logged
+
 
 MAX_GIT_OUTPUT = 120_000
 GIT_TIMEOUT_SECONDS = 15
@@ -149,6 +151,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_status(project: str) -> dict:
         """Show the current branch and working-tree status (read-only)."""
 
@@ -173,6 +176,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_diff(
         project: str,
         staged: bool = False,
@@ -215,6 +219,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_log(project: str, max_count: int = 10) -> dict:
         """List recent commits without modifying repository state."""
 
@@ -247,6 +252,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_branch(project: str) -> dict:
         """List local branches and identify the current branch."""
 
@@ -276,6 +282,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_show(
         project: str,
         commit: str = "HEAD",
@@ -340,6 +347,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_add(project: str, paths: list[str]) -> dict:
         """Stage explicitly named existing files; directories and bulk staging are not accepted."""
 
@@ -396,6 +404,7 @@ def register_git_tools(
             open_world_hint=False,
         ),
     )
+    @activity_logged
     def git_commit(project: str, message: str) -> dict:
         """Commit the currently staged changes using the supplied message."""
 
@@ -449,6 +458,7 @@ def register_git_tools(
             open_world_hint=True,
         ),
     )
+    @activity_logged
     def git_push(project: str) -> dict:
         """Push the current branch to the fixed origin remote; never force-push."""
 

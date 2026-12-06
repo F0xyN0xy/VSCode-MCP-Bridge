@@ -16,8 +16,6 @@ concurrency:
   group: package-linux-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: read
 
 jobs:
   linux:

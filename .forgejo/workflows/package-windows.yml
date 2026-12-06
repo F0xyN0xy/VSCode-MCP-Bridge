@@ -17,9 +17,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows-amd64:
-    name: Build, test and package Windows AMD64
-    runs-on: windows-amd64
+  windows:
+    name: Build, test and package Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-amd64
+            arch: amd64
+            machine: AMD64
+          - runner: windows-arm64
+            arch: arm64
+            machine: ARM64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     defaults:
       run:
@@ -31,30 +41,41 @@ jobs:
           path: VSCode-MCP-Bridge
           persist-credentials: false
 
-      - name: Build, test and create portable package
+      - name: Validate native runner and select package version
         shell: powershell
         env:
           PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
+          EXPECTED_ARCH: ${{ matrix.machine }}
         run: |
           $ErrorActionPreference = "Stop"
-          $env:MCP_WORKSPACE_ROOT = $env:GITHUB_WORKSPACE
+          if ($env:PROCESSOR_ARCHITECTURE -ne $env:EXPECTED_ARCH) {
+            throw "Expected native $env:EXPECTED_ARCH Windows runner; got $env:PROCESSOR_ARCHITECTURE."
+          }
+
           $packageVersion = $env:PACKAGE_VERSION_INPUT
           if ($env:GITHUB_REF -like "refs/tags/v*") {
             $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
           }
-
           if ($packageVersion -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
             throw "Package version must be semantic, for example 0.12.0 or 0.12.0-rc.1."
           }
+          "PACKAGE_VERSION=$packageVersion" >> $env:GITHUB_ENV
 
-          Write-Host "Checking build prerequisites..."
+          $workspace = Join-Path $env:RUNNER_TEMP "mcp-workspace"
+          New-Item -ItemType Directory -Force -Path $workspace | Out-Null
+          "MCP_WORKSPACE_ROOT=$workspace" >> $env:GITHUB_ENV
+
           py -3.12 --version
-          if ($LASTEXITCODE -ne 0) { throw "Python 3.12 is required. Install Python 3.12 and ensure the py launcher can find it." }
-
+          if ($LASTEXITCODE -ne 0) { throw "Native Python 3.12 is required on this runner." }
           git --version
           if ($LASTEXITCODE -ne 0) { throw "Git is required on PATH." }
 
+      - name: Build, test and create portable package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
           Write-Host "Repository: $PWD"
+          Write-Host "Architecture: $env:PROCESSOR_ARCHITECTURE"
           Write-Host "Workspace root: $env:MCP_WORKSPACE_ROOT"
 
           .\build.ps1
@@ -62,6 +83,11 @@ jobs:
 
           $python = Join-Path $PWD ".venv\Scripts\python.exe"
           if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
+          $expectedPythonMachine = "${{ matrix.machine }}"
+          $pythonMachine = (& $python -c "import platform; print(platform.machine().upper())").Trim()
+          if ($pythonMachine -ne $expectedPythonMachine) {
+            throw "Expected a native $expectedPythonMachine Python build interpreter; got $pythonMachine."
+          }
 
           & $python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
@@ -75,29 +101,33 @@ jobs:
           & $python test_git_write_tools.py
           if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
 
-          .\package-windows.ps1 -Architecture amd64 -Version $packageVersion -SkipManagerBuild
-          if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
+          .\package-windows.ps1 -Architecture "${{ matrix.arch }}" -Version $env:PACKAGE_VERSION -SkipManagerBuild
+          if ($LASTEXITCODE -ne 0) { throw "Windows portable packaging failed." }
 
-      - name: Compile Inno Setup bootstrap installer
+      - name: Compile architecture-neutral Inno Setup bootstrap installer
+        if: matrix.arch == 'amd64'
         shell: powershell
-        env:
-          PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
         run: |
           $ErrorActionPreference = "Stop"
-          $packageVersion = $env:PACKAGE_VERSION_INPUT
-          if ($env:GITHUB_REF -like "refs/tags/v*") {
-            $packageVersion = $env:GITHUB_REF_NAME.Substring(1)
-          }
-          .\build-installer.ps1 -AppVersion $packageVersion
+          .\build-installer.ps1 -AppVersion $env:PACKAGE_VERSION
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer compilation failed." }
 
-      - name: Upload Windows build artifacts
+      - name: Upload Windows portable package
         uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
-          name: VSCodeMCPBridge-Windows-AMD64-${{ github.run_id }}
+          name: VSCodeMCPBridge-Windows-${{ matrix.arch }}-${{ github.run_id }}
           path: |
             VSCode-MCP-Bridge/dist/release/*.zip
             VSCode-MCP-Bridge/dist/release/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Windows setup installer
+        if: matrix.arch == 'amd64'
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: VSCodeMCPBridge-Windows-Setup-${{ github.run_id }}
+          path: |
             VSCode-MCP-Bridge/dist/installer/VSCodeMCPBridge-Setup.exe
             VSCode-MCP-Bridge/dist/installer/VSCodeMCPBridge-Setup.exe.sha256
           if-no-files-found: error

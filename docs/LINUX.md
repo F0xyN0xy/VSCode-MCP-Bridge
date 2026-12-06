@@ -2,7 +2,7 @@
 
 ## Scope
 
-The Linux package is a **headless MCP server distribution** for Linux AMD64 (`x86_64`) and ARM64 (`aarch64`). It contains the MCP server, its Python dependencies, a launcher, and a dependency inventory.
+The Linux distribution is a **headless MCP server** for Linux AMD64 (`x86_64`) and ARM64 (`aarch64`). It contains the MCP server, its Python dependencies, launchers, and a dependency inventory.
 
 It does not contain the Windows desktop manager, Windows Credential Manager integration, Windows process controls, Windows tray integration, the Windows installer, or the VS Code diagnostics companion's Windows-specific `%APPDATA%` integration. The Windows desktop manager and installer remain Windows-only. This Linux package does not bundle the OpenAI tunnel-client; it is intended for MCP clients that launch a local stdio server directly.
 
@@ -15,12 +15,27 @@ It does not contain the Windows desktop manager, Windows Credential Manager inte
 
 The release archives vendor the Python dependencies for the target architecture. Build jobs must run on native runners for each architecture; do not build ARM64 wheels on an AMD64 runner and rename the archive.
 
+## Install from a release
+
+The recommended Linux setup is the standalone `VSCodeMCPBridge-Setup-linux.sh` script. It detects the current architecture, fetches the latest stable GitHub release, downloads the matching portable archive and checksum, verifies SHA-256, validates archive paths, and installs into `~/.local/share/vscode-mcp-bridge`. It creates a user-local command at `~/.local/bin/vscode-mcp-bridge`; no administrator privileges are required.
+
+Python 3.12+, `curl`, `tar`, and `sha256sum` must already be installed. After the setup script and matching architecture archives have been attached to a GitHub release, run:
+
+```bash
+chmod +x VSCodeMCPBridge-Setup-linux.sh
+./VSCodeMCPBridge-Setup-linux.sh
+```
+
+Forgejo workflow artifacts are not automatically published as GitHub release assets. Review and attach both Linux archives and checksum sidecars, plus the setup script and its checksum, before telling users to install that version.
+
+Configure the MCP client to execute `~/.local/bin/vscode-mcp-bridge` directly and set `MCP_WORKSPACE_ROOT` to an existing workspace such as `~/Documents/Coding`. The server uses stdio; do not start it in a separate terminal and expect a client to connect.
+
 ## Build locally
 
 Run these commands from the repository root on the matching native Linux machine:
 
 ```bash
-chmod +x package-linux.sh start-linux.sh
+chmod +x package-linux.sh start-linux.sh install-linux.sh
 python3 -m venv .venv-linux
 .venv-linux/bin/python -m pip install --upgrade pip
 
@@ -29,12 +44,12 @@ PYTHON="$PWD/.venv-linux/bin/python" ./package-linux.sh amd64 0.12.0   # native 
 PYTHON="$PWD/.venv-linux/bin/python" ./package-linux.sh arm64 0.12.0   # native aarch64 only
 ```
 
-The script verifies the host architecture and Python version, installs dependencies into a private `vendor/` directory, smoke-tests the packaged server import, and creates:
+The script verifies the host architecture and Python version, installs dependencies into a private `vendor/` directory, smoke-tests the packaged server import, includes both launchers, and creates an archive plus SHA-256 sidecar:
 
-- `dist/release/VSCodeMCPBridge-<version>-linux-amd64.tar.gz`
-- `dist/release/VSCodeMCPBridge-<version>-linux-amd64.tar.gz.sha256`
+- `dist/release/VSCodeMCPBridge-<version>-linux-amd64.tar.gz` and its `.sha256` sidecar, or
+- `dist/release/VSCodeMCPBridge-<version>-linux-arm64.tar.gz` and its `.sha256` sidecar.
 
-The ARM64 names use `linux-arm64`. The checksum is generated with `sha256sum`.
+The setup script is architecture-neutral and is copied into each portable archive. Forgejo also uploads it separately as `VSCodeMCPBridge-Setup-linux.sh` with a checksum sidecar.
 
 ### Building from Windows with WSL2
 
@@ -91,7 +106,7 @@ Do not start the stdio server in a separate terminal and expect an MCP client to
 
 Each runner must provide Bash, `tar`, `sha256sum`, Git, Python 3.12, and pip. Register/configure these runner labels in Forgejo before dispatching the workflow. The workflow checks the actual machine architecture and fails closed if a label points to the wrong host.
 
-The workflow runs compilation, activity-log tests, filesystem-security tests, and the MCP stdio end-to-end test before packaging. It uploads the two architecture archives and checksum sidecars as Forgejo workflow artifacts. It does **not** create a Forgejo release or publish release assets automatically; review the artifacts and attach them to a release manually when ready.
+Each job runs compilation, activity-log tests, filesystem-security tests, and the MCP stdio end-to-end test before packaging. It uploads the matching architecture archive and checksum sidecar. The AMD64 job also uploads one architecture-neutral Linux setup script and its checksum. It does **not** create a Forgejo release or publish release assets automatically; review the artifacts and attach them to a GitHub release manually when ready.
 
 To start a build, open **Actions → Package Linux → Run workflow** and enter the package version. Pushing a `v*` tag also starts the workflow and derives the package version from the tag.
 

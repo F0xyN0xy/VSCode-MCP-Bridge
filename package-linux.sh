@@ -55,6 +55,7 @@ cp "$ROOT/server.py" "$ROOT/activity_log.py" "$ROOT/tool_errors.py" \
   "$ROOT/vscode_diagnostics.py" "$SERVER_DIR/"
 cp "$ROOT/bridge_manager/__init__.py" "$SERVER_DIR/bridge_manager/"
 cp "$ROOT/start-linux.sh" "$STAGE/start-linux.sh"
+cp "$ROOT/install-linux.sh" "$STAGE/install-linux.sh"
 cp "$ROOT/README.md" "$STAGE/README.md"
 cp "$ROOT/LICENSE" "$STAGE/LICENSE"
 cp "$ROOT/docs/LINUX.md" "$STAGE/INSTALL-LINUX.md"
@@ -69,7 +70,7 @@ printf 'Installing Python dependencies for native %s...\n' "$ARCH"
   -r "$ROOT/requirements-server.txt"
 
 "$PYTHON_BIN" -m pip freeze --path "$STAGE/vendor" > "$STAGE/DEPENDENCIES.txt"
-chmod +x "$STAGE/start-linux.sh"
+chmod +x "$STAGE/start-linux.sh" "$STAGE/install-linux.sh"
 
 printf 'Smoke-testing packaged MCP server imports...\n'
 (

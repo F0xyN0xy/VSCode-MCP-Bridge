@@ -29,6 +29,9 @@ jobs:
           - runner: linux-amd64
             arch: amd64
             machine: x86_64
+          - runner: linux-arm64
+            arch: arm64
+            machine: aarch64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     defaults:
@@ -66,7 +69,6 @@ jobs:
           else
             VERSION="$PACKAGE_VERSION_INPUT"
           fi
-
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
             echo "Invalid package version: $VERSION" >&2
             exit 2
@@ -82,10 +84,11 @@ jobs:
           .venv-linux/bin/python -m pip install --upgrade pip
           .venv-linux/bin/python -m pip install -r requirements-server.txt
 
+      - name: Validate installer scripts
+        run: bash -n package-linux.sh start-linux.sh install-linux.sh
+
       - name: Compile Python sources
-        run: |
-          set -euo pipefail
-          .venv-linux/bin/python -m compileall -q server.py activity_log.py tool_errors.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests
+        run: .venv-linux/bin/python -m compileall -q server.py activity_log.py tool_errors.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests
 
       - name: Run activity log tests
         run: .venv-linux/bin/python -m unittest discover -s tests -p "test_activity_log.py" -v
@@ -98,24 +101,32 @@ jobs:
 
       - name: Build native Linux package
         env:
-          PACKAGE_VERSION_INPUT: ${{ inputs.package_version }}
           PACKAGE_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$PACKAGE_VERSION_INPUT"
-          fi
-          chmod +x package-linux.sh start-linux.sh
-          PYTHON="$PWD/.venv-linux/bin/python" ./package-linux.sh "$PACKAGE_ARCH" "$VERSION"
+          chmod +x package-linux.sh start-linux.sh install-linux.sh
+          PYTHON="$PWD/.venv-linux/bin/python" ./package-linux.sh "$PACKAGE_ARCH" "$PACKAGE_VERSION"
+          mkdir -p dist/release
+          install -m 755 install-linux.sh dist/release/VSCodeMCPBridge-Setup-linux.sh
+          (cd dist/release && sha256sum VSCodeMCPBridge-Setup-linux.sh > VSCodeMCPBridge-Setup-linux.sh.sha256)
 
-      - name: Upload Linux package artifacts
+      - name: Upload Linux portable package
         uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
           name: VSCodeMCPBridge-Linux-${{ matrix.arch }}-${{ github.run_id }}
           path: |
             VSCode-MCP-Bridge/dist/release/*.tar.gz
             VSCode-MCP-Bridge/dist/release/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Linux setup installer
+        if: matrix.arch == 'amd64'
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: VSCodeMCPBridge-Linux-Setup-${{ github.run_id }}
+          path: |
+            VSCode-MCP-Bridge/dist/release/VSCodeMCPBridge-Setup-linux.sh
+            VSCode-MCP-Bridge/dist/release/VSCodeMCPBridge-Setup-linux.sh.sha256
           if-no-files-found: error
           retention-days: 30

@@ -89,9 +89,9 @@ The package script downloads the pinned embeddable Python runtime and tunnel-cli
 8. Repeat the manual desktop and tunnel acceptance steps.
 9. Record any missing dependency, setup prompt, architecture issue, or shutdown failure.
 
-Windows ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The Windows Forgejo packaging workflow currently targets its configured `windows-amd64` runner; Windows ARM64 remains a separate native build and clean-device acceptance requirement.
+Windows AMD64 and ARM64 packaging run as separate native matrix jobs on `windows-amd64` and `windows-arm64` runners. The workflow checks both the Windows host architecture and the Python interpreter architecture before packaging. The architecture-neutral Inno Setup bootstrap installer is compiled once on the AMD64 runner. ARM64 remains subject to a successful native build and clean-device acceptance test.
 
-Linux packaging is separate and covers the headless MCP server only. Follow [docs/LINUX.md](LINUX.md). The Forgejo Linux workflow expects native `linux-amd64` and `linux-arm64` runners, checks `uname -m`, runs Linux-compatible server tests, vendors Python dependencies on the matching architecture, and uploads `.tar.gz` packages with SHA-256 sidecars. It does not build the Windows manager or create a release automatically.
+Linux packaging is separate and covers the headless MCP server only. Follow [docs/LINUX.md](LINUX.md). The Forgejo Linux workflow expects native `linux-amd64` and `linux-arm64` runners, checks `uname -m`, runs Linux-compatible server tests, vendors Python dependencies on the matching architecture, and uploads `.tar.gz` packages with SHA-256 sidecars. The AMD64 job also uploads the architecture-neutral Linux setup script and checksum. It does not build the Windows manager or create a release automatically.
 
 ## 7. Encryption and privacy review
 

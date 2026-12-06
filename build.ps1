@@ -11,6 +11,12 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 }
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+$ExpectedPythonMachine = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "ARM64" } else { "AMD64" }
+$PythonMachine = (& $Python -c "import platform; print(platform.machine().upper())").Trim()
+if ($PythonMachine -ne $ExpectedPythonMachine) {
+    throw "A native $ExpectedPythonMachine Python interpreter is required on this Windows host; found $PythonMachine."
+}
+
 & $Python -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) {
     throw "Could not upgrade pip."

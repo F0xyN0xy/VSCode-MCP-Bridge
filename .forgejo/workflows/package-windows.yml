@@ -1,0 +1,99 @@
+name: Package Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_version:
+        description: "Version embedded in the package names (for example 0.11.0-dev)"
+        required: true
+        type: string
+        default: "0.11.0-dev"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-windows-amd64
+  cancel-in-progress: false
+
+jobs:
+  windows-amd64:
+    name: Build, test and package Windows AMD64
+    runs-on: windows-amd64
+    timeout-minutes: 180
+    steps:
+      - name: Check out source
+        uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build, test and create portable package
+        shell: powershell
+        env:
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if ($env:PACKAGE_VERSION -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+            throw "Package version must be semantic, for example 0.11.0 or 0.11.0-dev."
+          }
+
+          Write-Host "Checking build prerequisites..."
+          py -3.12 --version
+          if ($LASTEXITCODE -ne 0) { throw "Python 3.12 is required. Install Python 3.12 and ensure the py launcher can find it." }
+
+          git --version
+          if ($LASTEXITCODE -ne 0) { throw "Git is required on PATH." }
+
+          $workspaceRoot = Join-Path $env:TEMP ("VSCodeMCPBridge-CI-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $workspaceRoot | Out-Null
+          $env:MCP_WORKSPACE_ROOT = $workspaceRoot
+
+          try {
+            .\build.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Manager build failed." }
+
+            $python = Join-Path $PWD ".venv\Scripts\python.exe"
+            if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
+
+            & $python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+            if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
+
+            & $python -m unittest discover -s tests -v
+            if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
+
+            & $python test_server.py
+            if ($LASTEXITCODE -ne 0) { throw "MCP server integration tests failed." }
+
+            & $python test_git_write_tools.py
+            if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
+
+            .\package-windows.ps1 -Architecture amd64 -Version $env:PACKAGE_VERSION
+            if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
+          }
+          finally {
+            if (Test-Path $workspaceRoot) {
+              Remove-Item -LiteralPath $workspaceRoot -Recurse -Force
+            }
+          }
+
+      - name: Compile Inno Setup bootstrap installer
+        shell: powershell
+        env:
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\build-installer.ps1 -AppVersion $env:PACKAGE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer compilation failed." }
+
+      - name: Upload Windows build artifacts
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: VSCodeMCPBridge-Windows-AMD64-${{ inputs.package_version }}
+          path: |
+            dist/release/*.zip
+            dist/release/*.sha256
+            dist/installer/VSCodeMCPBridge-Setup.exe
+            dist/installer/VSCodeMCPBridge-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 30

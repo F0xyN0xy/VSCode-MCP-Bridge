@@ -105,28 +105,39 @@ def is_link_or_junction(path: Path) -> bool:
 
 
 def get_project(project: str) -> Path:
-    """Resolve a direct child project of the workspace."""
+    """Resolve a direct child project and report invalid selections as MCP errors."""
 
-    if not project or project in {".", ".."}:
-        raise ValueError("Invalid project name.")
+    if not isinstance(project, str) or not project or project in {".", ".."}:
+        raise ToolError("Invalid project name. Provide a direct child project folder name.")
 
     if Path(project).name != project or "/" in project or "\\" in project:
-        raise ValueError("Provide a project folder name, not a path.")
+        raise ToolError("Invalid project name. Provide a project folder name, not a path.")
 
     if not WORKSPACE_ROOT.is_dir():
-        raise ValueError("The configured workspace root does not exist. Create it or use create_project to initialize the default workspace.")
+        raise ToolError(
+            "The configured workspace root does not exist. Create it or use "
+            "create_project to initialize the default workspace."
+        )
 
     raw_candidate = WORKSPACE_ROOT / project
     if is_link_or_junction(raw_candidate):
-        raise ValueError("Project directories cannot be symbolic links or junctions.")
+        raise ToolError("Project directories cannot be symbolic links or junctions.")
 
-    candidate = raw_candidate.resolve(strict=True)
+    try:
+        candidate = raw_candidate.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ToolError(
+            "The selected project does not exist or is no longer available. "
+            "Refresh the project list and select an existing project."
+        ) from exc
+    except OSError as exc:
+        raise ToolError("The selected project could not be resolved safely.") from exc
 
     if not candidate.is_relative_to(WORKSPACE_ROOT):
-        raise ValueError("Project is outside the permitted workspace.")
+        raise ToolError("Project is outside the permitted workspace.")
 
     if candidate.parent != WORKSPACE_ROOT or not candidate.is_dir():
-        raise ValueError("Project must be a direct child directory.")
+        raise ToolError("Project must be a direct child directory.")
 
     return candidate
 

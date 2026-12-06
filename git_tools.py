@@ -410,9 +410,29 @@ def register_git_tools(
         )["stdout"].strip()
         if not staged:
             raise ToolError("There are no staged changes to commit.")
+
+        missing_identity = []
+        for setting in ("user.name", "user.email"):
+            try:
+                identity_value = run_git(root, ["config", "--local", "--get", setting])["stdout"].strip()
+            except GitCommandFailed:
+                identity_value = ""
+            if not identity_value:
+                missing_identity.append(setting)
+
+        if missing_identity:
+            missing = " and ".join(missing_identity)
+            raise ToolError(
+                "Git commit author identity is not configured for this repository "
+                f"(missing {missing}). Set it locally with "
+                '`git config user.name "Your Name"` and '
+                '`git config user.email "you@example.com"`, then retry. '
+                "The bridge intentionally does not read your global Git identity."
+            )
+
         run_git_or_error(
             root, ["-c", "core.hooksPath=NUL", "-c", "commit.gpgsign=false", "commit", "-m", message],
-            "Git could not create the commit. Check local Git author identity and hooks.",
+            "Git could not create the commit. Check repository permissions and staged changes.",
         )
         commit = run_git_or_error(
             root, ["rev-parse", "--short", "HEAD"],

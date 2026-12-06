@@ -36,7 +36,7 @@ The tool-annotation regression test also launches the real server over stdio in 
 
 The Git workflow integration test uses a disposable repository to check branch creation, dirty-tree switch refusal, switching, merged-only deletion, and project verification. It also verifies that the server starts when the default workspace does not yet exist and creates that directory only after an explicit project-creation request. Pull-request calls are checked for fail-closed behavior when no GitHub origin is configured; live GitHub API behavior requires a separately authenticated account and is not exercised by the offline suite.
 
-The update-module unit tests cover version parsing, release-asset selection, approved GitHub download hosts, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or execute the PowerShell folder-swap helper. The manager's manual update action is available only in packaged/frozen builds. Before release, test the exact published package by installing the previous release into a writable per-user folder, checking for v0.11.0, verifying the download, installing, and confirming that the updated manager and tunnel start correctly. Also test a controlled startup-failure build in a disposable folder to confirm rollback. Do not run rollback tests against a working installation.
+The update-module unit tests cover version parsing, release-asset selection, approved GitHub download hosts, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or execute the PowerShell folder-swap helper. The manager's manual update action is available only in packaged/frozen builds. Before release, test the exact published package by installing the previous release into a writable per-user folder, checking for v0.12.0, verifying the download, installing, and confirming that the updated manager and tunnel start correctly. Also test a controlled startup-failure build in a disposable folder to confirm rollback. Do not run rollback tests against a working installation.
 
 ## 3. Editor diagnostics and static checks
 
@@ -89,7 +89,7 @@ The package script downloads the pinned embeddable Python runtime and tunnel-cli
 8. Repeat the manual desktop and tunnel acceptance steps.
 9. Record any missing dependency, setup prompt, architecture issue, or shutdown failure.
 
-ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The ARM64 release job first builds static OpenSSL with the repository's `.github/vcpkg-triplets/arm64-windows-static-md.cmake` overlay and exports `VCPKG_ROOT`, `VCPKGRS_TRIPLET`, `OPENSSL_DIR`, and `OPENSSL_STATIC` for both dependency-installation phases (`build.ps1` and `package-windows.ps1`). Static linking keeps the resulting cryptography extension from requiring separate OpenSSL DLLs in the portable ZIP. Do not claim ARM64 support from a successful x64 build; the native ARM64 job and a clean-device package smoke test must pass.
+ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The current Forgejo workflow builds AMD64 only; it does not provision an ARM64 runner or produce ARM64 artifacts. The former GitHub ARM64 job's static OpenSSL provisioning is no longer automated, so a manual ARM64 build must arrange compatible cryptography/OpenSSL build dependencies. Do not claim ARM64 support from a successful x64 build; a native ARM64 package build and a clean-device package smoke test must pass.
 
 ## 7. Encryption and privacy review
 
@@ -118,7 +118,7 @@ The portable package's first dependency installation exposed a Python user-site 
 
 Manual update installation is now connected to the packaged manager UI, but it has not yet passed Windows end-to-end acceptance. The unit tests do not execute the detached PowerShell helper or prove rollback on a real Windows installation. Do not claim the updater is fully validated until the published-release and controlled rollback checks above pass.
 
-These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.11.0 development branch. For v0.11.0, rerun the complete command list in section 2, rebuild both portable architectures through CI, and repeat the extracted-package smoke test against the exact artifacts attached to the release. Do not treat the developer build or a locally generated ZIP as proof that a published release artifact is correct.
+These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.12.0 development branch. For v0.12.0, rerun the complete command list in section 2, build the AMD64 package through Forgejo Actions, and repeat the extracted-package smoke test against the exact artifacts attached to the GitHub release. ARM64 packaging requires a native ARM64 Windows runner and is not covered by the current Forgejo workflow. Do not treat the developer build or a locally generated ZIP as proof that a published release artifact is correct.
 
 ## 9. Dependency security automation
 

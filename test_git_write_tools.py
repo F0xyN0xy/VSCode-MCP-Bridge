@@ -166,6 +166,24 @@ async def main() -> None:
             )
             print("git_add external-filter rejection: passed")
 
+            # Missing local author identity should produce actionable guidance,
+            # rather than Git's generic "Author identity unknown" failure.
+            run_git(temporary_root, "config", "--local", "--unset", "user.name")
+            run_git(temporary_root, "config", "--local", "--unset", "user.email")
+            missing_author = await client.call_tool(
+                "git_commit",
+                {"project": project_name, "message": "test: check missing author identity"},
+            )
+            assert missing_author.is_error
+            missing_author_message = str(missing_author.content)
+            assert "author identity is not configured" in missing_author_message.lower()
+            assert "git config user.name" in missing_author_message
+            assert "git config user.email" in missing_author_message
+
+            # Restore the fixture identity before testing a successful commit.
+            run_git(temporary_root, "config", "user.name", "MCP Bridge Test")
+            run_git(temporary_root, "config", "user.email", "mcp-test@example.invalid")
+
             # Repository-local signing settings must not launch an external
             # signing program during the bridge's explicit commit operation.
             run_git(temporary_root, "config", "commit.gpgsign", "true")

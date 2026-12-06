@@ -28,4 +28,4 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "Build complete: $ProjectRoot\dist\VSCodeMCPBridge\VSCodeMCPBridge.exe"
-Write-Host "The tunnel-client executable, server.py, and MCP Python environment must still be selected in the setup window."
+Write-Host "This is the manager-only developer build. Use .\package-windows.ps1 for a portable release ZIP or .\build-installer.ps1 to compile the Inno Setup bootstrap installer."

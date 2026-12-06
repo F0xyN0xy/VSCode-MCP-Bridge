@@ -43,6 +43,17 @@ def sanitize_report_text(value: str) -> str:
     return value
 
 
+def _find_bundled_components(root: Path) -> tuple[Path, Path, Path] | None:
+    """Return packaged server, Python runtime and tunnel-client when all exist."""
+    server = root / "server" / "server.py"
+    python = root / "runtime" / "python.exe"
+    tunnel = root / "tunnel-client.exe"
+    cloudflared = root / "cloudflared.exe"
+    if all(path.is_file() for path in (server, python, tunnel, cloudflared)):
+        return server, python, tunnel
+    return None
+
+
 class SetupWizard:
     """Dark dashboard, setup form, live log and process diagnostics."""
 
@@ -78,10 +89,13 @@ class SetupWizard:
         self._update_running = False
         self._pending_update: tuple[ReleaseInfo, Path] | None = None
         self._last_log_size = -1
+        self._control_plane_state = "Starting…"
 
         self.tunnel_id = tk.StringVar()
         self.runtime_key = tk.StringVar()
         self.workspace_root = tk.StringVar(value=str(self._default_workspace_path()))
+        bundled_components = _find_bundled_components(self.project_root)
+        self._bundled_components = bundled_components is not None
         bundled_server = self.project_root / "server" / "server.py"
         default_server = bundled_server if bundled_server.is_file() else self.project_root / "server.py"
         self.server_path = tk.StringVar(value=str(default_server))
@@ -254,8 +268,10 @@ class SetupWizard:
         ttk.Label(account, text="Use a restricted Runtime API key with Tunnels Read and Tunnels Use permissions.", background=self.PANEL, foreground=self.MUTED, wraplength=820).pack(anchor="w")
         links = ttk.Frame(account, style="Panel.TFrame")
         links.pack(anchor="w", pady=(9, 8))
-        for label, url in (("Open Tunnels page", TUNNELS_URL), ("Open Runtime API keys", RUNTIME_KEYS_URL), ("Download tunnel-client", TUNNEL_DOWNLOAD_URL)):
+        for label, url in (("Open Tunnels page", TUNNELS_URL), ("Open Runtime API keys", RUNTIME_KEYS_URL)):
             ttk.Button(links, text=label, command=lambda target=url: webbrowser.open(target)).pack(side="left", padx=(0, 7))
+        if not self._bundled_components:
+            ttk.Button(links, text="Download tunnel-client", command=lambda: webbrowser.open(TUNNEL_DOWNLOAD_URL)).pack(side="left", padx=(0, 7))
         self._field(account, "Tunnel ID", self.tunnel_id)
         self._field(account, "Runtime API key", self.runtime_key, show="•")
         ttk.Label(account, text="The key is saved in Windows Credential Manager. It is never written to the profile or config file.", background=self.PANEL, foreground=self.MUTED, wraplength=820).pack(anchor="w", pady=(5, 0))
@@ -263,9 +279,18 @@ class SetupWizard:
         paths = ttk.LabelFrame(self.setup_tab, text="Local components", padding=12)
         paths.pack(fill="x", pady=(0, 12))
         self._path_field(paths, "Workspace folder", self.workspace_root, directory=True)
-        self._path_field(paths, "MCP server (server.py)", self.server_path)
-        self._path_field(paths, "Python executable", self.python_path)
-        self._path_field(paths, "Tunnel client executable", self.tunnel_client_path)
+        if self._bundled_components:
+            ttk.Label(
+                paths,
+                text="Python, the MCP server and the official OpenAI tunnel-client were installed with the manager and are selected automatically.",
+                background=self.PANEL,
+                foreground=self.MUTED,
+                wraplength=820,
+            ).pack(anchor="w", pady=(6, 8))
+        else:
+            self._path_field(paths, "MCP server (server.py)", self.server_path)
+            self._path_field(paths, "Python executable", self.python_path)
+            self._path_field(paths, "Tunnel client executable", self.tunnel_client_path)
         self._field(paths, "Tunnel profile name", self.profile_name)
         ttk.Checkbutton(paths, text="Start manager when I sign in to Windows (current user only)", variable=self.start_with_windows).pack(anchor="w", pady=(8, 0))
         ttk.Label(self.setup_tab, text="Tip: the manager reads the saved key from Credential Manager every time it starts the tunnel. You do not need to paste it again after restarting Windows.", style="Muted.TLabel", wraplength=850).pack(anchor="w", pady=5)
@@ -291,16 +316,21 @@ class SetupWizard:
 
     def _load_existing(self) -> None:
         try:
-            config = load_config()
+            config = load_config(require_files=not self._bundled_components)
         except ValueError as exc:
             messagebox.showwarning("Existing configuration", str(exc))
             config = None
         if config:
             self.tunnel_id.set(config.tunnel_id)
             self.workspace_root.set(config.workspace_root)
-            self.server_path.set(config.server_path)
-            self.python_path.set(config.python_executable)
-            self.tunnel_client_path.set(config.tunnel_client_path)
+            if self._bundled_components:
+                self.server_path.set(str(self.project_root / "server" / "server.py"))
+                self.python_path.set(str(self.project_root / "runtime" / "python.exe"))
+                self.tunnel_client_path.set(str(self.project_root / "tunnel-client.exe"))
+            else:
+                self.server_path.set(config.server_path)
+                self.python_path.set(config.python_executable)
+                self.tunnel_client_path.set(config.tunnel_client_path)
             self.profile_name.set(config.profile_name)
             self.start_with_windows.set(config.start_with_windows)
         try:
@@ -375,6 +405,7 @@ class SetupWizard:
         if config is None:
             return
         self._start_pending = True
+        self._control_plane_state = "Starting…"
         self.status.set("Starting tunnel-client…")
         self.start_button.configure(state="disabled")
         threading.Thread(target=self._start_worker, args=(config,), daemon=True).start()
@@ -430,6 +461,7 @@ class SetupWizard:
         if config is None:
             return
         self._restart_pending = True
+        self._control_plane_state = "Starting…"
         self.status.set("Restarting the MCP tunnel session…")
         self._refresh_status()
         threading.Thread(
@@ -580,7 +612,8 @@ class SetupWizard:
         self.diag_vars["process"].set("Running" if running else "Stopped")
         server_name = Path(self.server_path.get().strip()).name or "MCP server"
         if not running:
-            self.diag_vars["control"].set("Offline")
+            self._control_plane_state = "Offline"
+            self.diag_vars["control"].set(self._control_plane_state)
             self.diag_vars["mcp"].set(f"{server_name} · stopped")
             self.diag_vars["workspace"].set("Not verified")
             self.header_status.configure(text="● OFFLINE", fg=self.MUTED)
@@ -589,18 +622,25 @@ class SetupWizard:
         joined = "".join(lines).lower()
         auth_failure = any(token in joined for token in ("401 unauthorized", "403 forbidden", "authentication failed", "invalid api key"))
         metadata_ok = "tunnel metadata fetched" in joined
+        dispatcher_active = "dispatcher forwarded command to mcp server" in joined
         poll_failure = any(token in joined for token in ("poll failed", "polling failed", "did not poll"))
         mcp_failure = any(token in joined for token in ("stdio process exited", "mcp command failed", "moduleNotFoundError", "traceback (most recent call last)"))
         mcp_started = any(token in joined for token in ("stdio process started", "mcp server started", "starting stdio"))
 
         if auth_failure:
-            control = "Auth error"
+            self._control_plane_state = "Auth error"
         elif poll_failure:
-            control = "Poll error"
+            self._control_plane_state = "Poll error"
         elif metadata_ok:
-            control = "Authenticated"
-        else:
-            control = "Starting…"
+            self._control_plane_state = "Authenticated"
+        elif dispatcher_active:
+            # A command successfully forwarded to the MCP child proves that
+            # the dispatcher/control-plane path is active, even when an older
+            # tunnel-client version does not emit a metadata-fetched log line.
+            self._control_plane_state = "Connected"
+        # Keep the last observed state when its log line moves out of the
+        # bounded log tail. A new start/restart resets this state to Starting.
+        control = self._control_plane_state
         if mcp_failure:
             mcp = f"{server_name} · failed"
         elif mcp_started:
@@ -616,8 +656,10 @@ class SetupWizard:
         self.diag_vars["workspace"].set("Remote test needed")
         if auth_failure or poll_failure or mcp_failure:
             self.header_status.configure(text="● NEEDS ATTENTION", fg=self.RED)
-        elif metadata_ok:
+        elif self._control_plane_state == "Authenticated":
             self.header_status.configure(text="● AUTHENTICATED", fg=self.GREEN)
+        elif self._control_plane_state == "Connected":
+            self.header_status.configure(text="● CONNECTED", fg=self.GREEN)
         else:
             self.header_status.configure(text="● STARTING", fg=self.YELLOW)
 

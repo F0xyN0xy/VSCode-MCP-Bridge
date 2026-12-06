@@ -96,6 +96,32 @@ class MCPStdioEndToEndTests(unittest.IsolatedAsyncioTestCase):
                             f"Unsafe project name was accepted: {invalid_name!r}",
                         )
 
+                # A project may disappear after it was selected from a previous
+                # list_projects response. The server must return a concise MCP
+                # error instead of leaking pathlib's FileNotFoundError traceback.
+                stale_name = "StaleProject"
+                stale_created = await client.call_tool(
+                    "create_project", {"name": stale_name}
+                )
+                self.assertFalse(stale_created.is_error, stale_created.content)
+                (Path(workspace) / stale_name).rmdir()
+                stale_selection = await client.call_tool(
+                    "create_directory",
+                    {"project": stale_name, "path": "src"},
+                )
+                self.assertTrue(stale_selection.is_error)
+                stale_message = str(stale_selection.content)
+                self.assertIn("no longer available", stale_message)
+                self.assertNotIn("Traceback", stale_message)
+
+                empty_project = await client.call_tool(
+                    "create_directory",
+                    {"project": "", "path": "src"},
+                )
+                self.assertTrue(empty_project.is_error)
+                self.assertIn("Invalid project name", str(empty_project.content))
+                self.assertNotIn("Traceback", str(empty_project.content))
+
                 escaped_write = await client.call_tool(
                     "write_file",
                     {

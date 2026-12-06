@@ -3,7 +3,7 @@ param(
     [ValidateSet("amd64", "arm64")]
     [string]$Architecture = "amd64",
     [string]$TunnelClientVersion = "v0.0.21",
-    [string]$Version = "0.11.0",
+    [string]$Version = "0.12.0",
     [string]$OutputDirectory = "dist\release"
 )
 

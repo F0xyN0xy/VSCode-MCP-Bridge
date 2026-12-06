@@ -9,9 +9,6 @@ on:
         type: string
         default: "0.11.0-dev"
 
-permissions:
-  contents: read
-
 concurrency:
   group: package-windows-amd64
   cancel-in-progress: false
@@ -21,10 +18,14 @@ jobs:
     name: Build, test and package Windows AMD64
     runs-on: windows-amd64
     timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: VSCode-MCP-Bridge
     steps:
       - name: Check out source
         uses: https://data.forgejo.org/actions/checkout@v7
         with:
+          path: VSCode-MCP-Bridge
           persist-credentials: false
 
       - name: Build, test and create portable package
@@ -33,6 +34,7 @@ jobs:
           PACKAGE_VERSION: ${{ inputs.package_version }}
         run: |
           $ErrorActionPreference = "Stop"
+          $env:MCP_WORKSPACE_ROOT = $env:GITHUB_WORKSPACE
 
           if ($env:PACKAGE_VERSION -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
             throw "Package version must be semantic, for example 0.11.0 or 0.11.0-dev."
@@ -45,37 +47,29 @@ jobs:
           git --version
           if ($LASTEXITCODE -ne 0) { throw "Git is required on PATH." }
 
-          $workspaceRoot = Join-Path $env:TEMP ("VSCodeMCPBridge-CI-" + [guid]::NewGuid().ToString("N"))
-          New-Item -ItemType Directory -Path $workspaceRoot | Out-Null
-          $env:MCP_WORKSPACE_ROOT = $workspaceRoot
+          Write-Host "Repository: $PWD"
+          Write-Host "Workspace root: $env:MCP_WORKSPACE_ROOT"
 
-          try {
-            .\build.ps1
-            if ($LASTEXITCODE -ne 0) { throw "Manager build failed." }
+          .\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Manager build failed." }
 
-            $python = Join-Path $PWD ".venv\Scripts\python.exe"
-            if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
+          $python = Join-Path $PWD ".venv\Scripts\python.exe"
+          if (-not (Test-Path $python)) { throw "Project virtual-environment Python was not created." }
 
-            & $python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
-            if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
+          & $python -m compileall -q server.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests run_manager.py test_server.py test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Python compilation failed." }
 
-            & $python -m unittest discover -s tests -v
-            if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
+          & $python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw "Unit tests failed." }
 
-            & $python test_server.py
-            if ($LASTEXITCODE -ne 0) { throw "MCP server integration tests failed." }
+          & $python test_server.py
+          if ($LASTEXITCODE -ne 0) { throw "MCP server integration tests failed." }
 
-            & $python test_git_write_tools.py
-            if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
+          & $python test_git_write_tools.py
+          if ($LASTEXITCODE -ne 0) { throw "Git write-tool integration tests failed." }
 
-            .\package-windows.ps1 -Architecture amd64 -Version $env:PACKAGE_VERSION
-            if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
-          }
-          finally {
-            if (Test-Path $workspaceRoot) {
-              Remove-Item -LiteralPath $workspaceRoot -Recurse -Force
-            }
-          }
+          .\package-windows.ps1 -Architecture amd64 -Version $env:PACKAGE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw "AMD64 portable packaging failed." }
 
       - name: Compile Inno Setup bootstrap installer
         shell: powershell
@@ -91,9 +85,9 @@ jobs:
         with:
           name: VSCodeMCPBridge-Windows-AMD64-${{ inputs.package_version }}
           path: |
-            dist/release/*.zip
-            dist/release/*.sha256
-            dist/installer/VSCodeMCPBridge-Setup.exe
-            dist/installer/VSCodeMCPBridge-Setup.exe.sha256
+            VSCode-MCP-Bridge/dist/release/*.zip
+            VSCode-MCP-Bridge/dist/release/*.sha256
+            VSCode-MCP-Bridge/dist/installer/VSCodeMCPBridge-Setup.exe
+            VSCode-MCP-Bridge/dist/installer/VSCodeMCPBridge-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 30

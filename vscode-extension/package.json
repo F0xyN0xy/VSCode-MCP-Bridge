@@ -1,8 +1,8 @@
 {
   "name": "vscode-mcp-bridge-diagnostics",
-  "displayName": "VS Code MCP Bridge Diagnostics",
-  "description": "Exports read-only VS Code Problems diagnostics to a local VS Code MCP Bridge server.",
-  "version": "0.1.0",
+  "displayName": "VS Code MCP Bridge",
+  "description": "Connects the VS Code editor to VS Code MCP Bridge with file navigation, visible typing and diagnostics.",
+  "version": "0.2.0",
   "publisher": "foxynoxy",
   "engines": {
     "vscode": "^1.85.0"
@@ -16,7 +16,10 @@
     "problems",
     "errors",
     "warnings",
-    "AI"
+    "AI",
+    "editor",
+    "typing",
+    "file navigation"
   ],
   "activationEvents": [
     "onStartupFinished"
@@ -38,6 +41,10 @@
       {
         "command": "vscodeMcpBridge.refreshDiagnostics",
         "title": "VS Code MCP Bridge: Refresh Diagnostics Snapshot"
+      },
+      {
+        "command": "vscodeMcpBridge.cancelVisibleTyping",
+        "title": "VS Code MCP Bridge: Cancel Visible Typing"
       }
     ]
   },

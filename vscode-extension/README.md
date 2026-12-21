@@ -1,4 +1,4 @@
-# VS Code MCP Bridge Diagnostics
+# VS Code MCP Bridge
 
 The companion extension exports read-only VS Code Problems diagnostics for each open workspace folder to:
 
@@ -8,7 +8,7 @@ The local MCP server reads these snapshots through the `vscode_diagnostics` and 
 
 ## Install
 
-After publication, search the Visual Studio Marketplace in VS Code for **VS Code MCP Bridge Diagnostics** (publisher: `foxynoxy`) and install it.
+After publication, search the Visual Studio Marketplace in VS Code for **VS Code MCP Bridge** (publisher: `foxynoxy`) and install it.
 
 The extension is a companion to the local VS Code MCP Bridge server; installing it alone does not create an MCP connection. The bridge manager/server must also be configured and running.
 
@@ -25,6 +25,22 @@ The extension is a companion to the local VS Code MCP Bridge server; installing 
 2. Press `F5` to launch an Extension Development Host.
 3. In that new VS Code window, open a project located directly inside your configured `Documents\\Coding` folder.
 4. Use the refresh command to force a snapshot update.
+
+## Editor control
+
+The companion extension also provides a local editor-control channel for the MCP server:
+
+- Open and close project files in VS Code tabs.
+- Report whether the VS Code window is focused and which workspace file is active.
+- Type a file visibly, character by character, while VS Code is focused.
+- Stop visible typing if VS Code loses focus or the document is changed by the user.
+- Process editor commands through a per-workspace local request/response directory under `%APPDATA%\\VSCodeMCPBridge\\editor`.
+
+The server's `vscode_type_text` tool uses visible typing only when the extension reports a fresh, focused status. Otherwise it writes the file immediately through the existing safe workspace API path. Visible typing is limited to 20,000 characters and 40–100 characters per second. Use `write_file` for larger or explicitly background edits.
+
+To stop visible typing manually, run **VS Code MCP Bridge: Cancel Visible Typing** from the Command Palette.
+
+The extension only accepts commands for workspace folders currently open in that VS Code instance. Paths are constrained to the selected workspace and excluded directories and symbolic links are rejected. The editor IPC channel is local to the current Windows user profile; it is not exposed as a network listener.
 
 ## Publish
 
@@ -48,7 +64,9 @@ Before the first public release, test the extension in an Extension Development 
 
 ## Behavior and privacy
 
-- Read-only: it does not edit source files, run tasks, or execute commands.
+- Diagnostics export is read-only. Editor-control tools can open/close workspace tabs and perform explicitly requested file edits.
+- Visible typing is limited to the selected workspace and stops when VS Code loses focus or the user edits the document.
+- The extension does not run terminal tasks or arbitrary shell commands.
 - Exports file-based diagnostics from open workspace folders only.
 - Messages are capped at 2,000 characters and 2,000 diagnostics per workspace.
 - Snapshots are written atomically to the current Windows user's AppData directory.

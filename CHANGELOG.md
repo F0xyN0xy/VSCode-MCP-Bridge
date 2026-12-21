@@ -7,6 +7,8 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 ### Added
 
 - Add a desktop-manager CLI for version, status, configuration validation, diagnostics, and log inspection.
+- Add companion-extension editor controls for opening/closing workspace files, reporting VS Code focus, and progressively typing file contents when the editor is active.
+- Fall back to atomic API-based file writes when VS Code is unfocused, keeping background editing fast.
 - Add a privacy-conscious JSONL activity history for MCP tool calls and manager lifecycle events, with a dedicated Activity Log view.
 - Add a headless Linux MCP server package for native AMD64 and ARM64, plus a Forgejo Actions matrix workflow that builds and uploads architecture-specific archives and SHA-256 checksums.
 

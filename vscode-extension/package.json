@@ -1,6 +1,6 @@
 {
   "name": "vscode-mcp-bridge-diagnostics",
-  "displayName": "VS Code MCP Bridge",
+  "displayName": "VS Code MCP Bridge Diagnostics",
   "description": "Connects the VS Code editor to VS Code MCP Bridge with file navigation, visible typing and diagnostics.",
   "version": "0.2.0",
   "publisher": "foxynoxy",

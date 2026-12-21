@@ -2,6 +2,31 @@
 
 All notable user-facing changes to VS Code MCP Bridge are documented here.
 
+## [0.12.0] - Unreleased
+
+### Added
+
+- Add a desktop-manager CLI for version, status, configuration validation, diagnostics, and log inspection.
+- Add companion-extension editor controls for opening/closing workspace files, reporting VS Code focus, and progressively typing file contents when the editor is active.
+- Fall back to atomic API-based file writes when VS Code is unfocused, keeping background editing fast.
+- Add a privacy-conscious JSONL activity history for MCP tool calls and manager lifecycle events, with a dedicated Activity Log view.
+- Add a headless Linux MCP server package for native AMD64 and ARM64, plus a Forgejo Actions matrix workflow that builds and uploads architecture-specific archives and SHA-256 checksums.
+
+### Fixed
+
+- Return concise MCP errors when a selected project disappears or an invalid project name is supplied, instead of exposing filesystem tracebacks.
+- Detect the bundled server, Python runtime, and tunnel-client in installed packages so the manager uses its installed components automatically.
+- Preserve saved tunnel configuration during package relocation while continuing to validate the workspace directory and configuration fields.
+- Keep the dashboard's control-plane state accurate when dispatcher activity confirms a connection, even after older log entries leave the visible log tail.
+- Show actionable guidance when a Git commit is attempted without repository-local author identity.
+- Convert expected tool validation and operation failures into concise MCP errors rather than exposing raw tracebacks.
+
+### Improved
+
+- Add regression coverage for stale project selections, packaged-component detection, saved-configuration migration, tunnel readiness diagnostics, and missing Git author identity.
+- Use Forgejo Actions on the self-hosted Windows runner for Windows package and installer builds.
+- Document the Linux server-only scope separately from the Windows desktop manager and installer.
+
 ## [0.11.0] - 2026-12-03
 
 ### Added
@@ -48,5 +73,6 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 - Document that workspace path checks are not an OS-level sandbox and that the external tunnel component has not been independently audited by this project.
 - Explicitly state that HTTPS transport alone does not establish application-level end-to-end encryption.
 
+[0.12.0]: https://github.com/F0xyN0xy/VSCode-MCP-Bridge/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/F0xyN0xy/VSCode-MCP-Bridge/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/F0xyN0xy/VSCode-MCP-Bridge/compare/v0.9.0...v0.10.0

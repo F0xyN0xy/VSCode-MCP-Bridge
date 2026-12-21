@@ -40,7 +40,7 @@ These results do not establish support for every MCP client, Windows ARM64, or a
 
 - The repository is public, so the updater can read stable release metadata and assets without requiring end users to authenticate with GitHub. Keep update checks user-initiated until the manual update flow has passed end-to-end testing.
 
-- Complete the v0.11.0 release-candidate review and run the complete documented test suite after the final edits.
+- Complete the v0.12.0 release-candidate review and run the complete documented test suite after the final edits.
 - Test tunnel stop, restart, disconnect, reconnect, and failure recovery.
 - Verify the downloaded GitHub release ZIP against its published SHA-256 checksum.
 - Keep release notes, checksums, third-party notices, and tested compatibility claims accurate.

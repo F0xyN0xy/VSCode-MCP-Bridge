@@ -29,7 +29,7 @@ def startup_command(project_root: Path) -> str:
         "import os,sys; "
         f"root={str(project_root.resolve())!r}; "
         "os.chdir(root); sys.path.insert(0,root); "
-        "from bridge_manager.wizard import main; main()"
+        "from bridge_manager.desktop import main; main()"
     )
     return subprocess.list2cmdline([executable, "-c", code])
 

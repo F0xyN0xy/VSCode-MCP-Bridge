@@ -11,6 +11,10 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from tool_errors import user_facing_errors
+
+from activity_log import activity_logged
+
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -59,7 +63,7 @@ server = MCPServer(
         "project tests/builds were not run unless you actually ran them separately. "
         "Never claim that unexecuted checks passed. Only create GitHub pull requests "
         "or delete local branches when the user explicitly requested that action. "
-        "Never merge a pull request unless the user explicitly requests and approves it."
+        "Never merge a pull request unless the user explicitly requests and approves it. " "The VS Code companion extension can report editor focus, open/close workspace tabs, and visibly type file contents. Use vscode_type_text when visible editing is desired; it automatically falls back to a safe immediate file write when VS Code is not focused."
     ),
 )
 
@@ -105,28 +109,39 @@ def is_link_or_junction(path: Path) -> bool:
 
 
 def get_project(project: str) -> Path:
-    """Resolve a direct child project of the workspace."""
+    """Resolve a direct child project and report invalid selections as MCP errors."""
 
-    if not project or project in {".", ".."}:
-        raise ValueError("Invalid project name.")
+    if not isinstance(project, str) or not project or project in {".", ".."}:
+        raise ToolError("Invalid project name. Provide a direct child project folder name.")
 
     if Path(project).name != project or "/" in project or "\\" in project:
-        raise ValueError("Provide a project folder name, not a path.")
+        raise ToolError("Invalid project name. Provide a project folder name, not a path.")
 
     if not WORKSPACE_ROOT.is_dir():
-        raise ValueError("The configured workspace root does not exist. Create it or use create_project to initialize the default workspace.")
+        raise ToolError(
+            "The configured workspace root does not exist. Create it or use "
+            "create_project to initialize the default workspace."
+        )
 
     raw_candidate = WORKSPACE_ROOT / project
     if is_link_or_junction(raw_candidate):
-        raise ValueError("Project directories cannot be symbolic links or junctions.")
+        raise ToolError("Project directories cannot be symbolic links or junctions.")
 
-    candidate = raw_candidate.resolve(strict=True)
+    try:
+        candidate = raw_candidate.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ToolError(
+            "The selected project does not exist or is no longer available. "
+            "Refresh the project list and select an existing project."
+        ) from exc
+    except OSError as exc:
+        raise ToolError("The selected project could not be resolved safely.") from exc
 
     if not candidate.is_relative_to(WORKSPACE_ROOT):
-        raise ValueError("Project is outside the permitted workspace.")
+        raise ToolError("Project is outside the permitted workspace.")
 
     if candidate.parent != WORKSPACE_ROOT or not candidate.is_dir():
-        raise ValueError("Project must be a direct child directory.")
+        raise ToolError("Project must be a direct child directory.")
 
     return candidate
 
@@ -441,6 +456,8 @@ def validate_project_name(name: str) -> str:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def create_project(name: str) -> dict[str, str]:
     """Create a new project directory directly inside the configured workspace root."""
     name = validate_project_name(name)
@@ -479,6 +496,8 @@ def create_project(name: str) -> dict[str, str]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def list_projects() -> list[dict[str, str]]:
     """List project directories directly inside Documents/Coding."""
 
@@ -497,6 +516,8 @@ def list_projects() -> list[dict[str, str]]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def list_files(
     project: str,
     subpath: str = ".",
@@ -599,6 +620,8 @@ def list_files(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def read_file(project: str, path: str) -> dict[str, str | int]:
     """Read a UTF-8 text file inside a project."""
 
@@ -646,6 +669,8 @@ def read_file(project: str, path: str) -> dict[str, str | int]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def create_directory(project: str, path: str) -> dict[str, str]:
     """Create one new directory inside a project."""
 
@@ -673,6 +698,8 @@ def create_directory(project: str, path: str) -> dict[str, str]:
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def write_file(
     project: str,
     path: str,
@@ -752,6 +779,8 @@ def write_file(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def search_files(
     query: str,
     project: str | None = None,
@@ -830,6 +859,8 @@ def search_files(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def search_text(
     query: str,
     project: str | None = None,
@@ -962,6 +993,8 @@ def search_text(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def get_project_tree(
     project: str,
     subpath: str = ".",
@@ -1059,6 +1092,8 @@ def get_project_tree(
         open_world_hint=False,
     ),
 )
+@user_facing_errors
+@activity_logged
 def get_file_info(project: str, path: str) -> dict:
     """Return basic metadata about a file without reading its contents."""
 
@@ -1101,6 +1136,14 @@ register_git_workflow_tools(server, get_project)
 from vscode_diagnostics import register_vscode_diagnostics_tools
 
 register_vscode_diagnostics_tools(server, get_project)
+
+
+# Bidirectional editor control through the companion VS Code extension.
+from vscode_editor import register_vscode_editor_tools
+
+register_vscode_editor_tools(
+    server, get_project, resolve_inside, resolve_write_target, is_sensitive_file
+)
 
 
 if __name__ == "__main__":

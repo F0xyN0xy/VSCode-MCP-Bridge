@@ -44,12 +44,11 @@ class AppConfig:
             path = Path(raw_path).expanduser()
             if not path.is_absolute():
                 raise ValueError(f"{label} path must be absolute.")
-            if require_files:
-                expected_directory = label == "Workspace folder"
-                if expected_directory and not path.is_dir():
+            if label == "Workspace folder":
+                if not path.is_dir():
                     raise ValueError(f"{label} does not exist or is not a directory.")
-                if not expected_directory and not path.is_file():
-                    raise ValueError(f"{label} does not exist or is not a file.")
+            elif require_files and not path.is_file():
+                raise ValueError(f"{label} does not exist or is not a file.")
 
         if Path(self.server_path).name.lower() != "server.py":
             raise ValueError("MCP server path must point to server.py.")
@@ -98,7 +97,9 @@ def save_config(config: AppConfig, path: Path | None = None) -> Path:
     return destination
 
 
-def load_config(path: Path | None = None) -> AppConfig | None:
+def load_config(
+    path: Path | None = None, *, require_files: bool = True
+) -> AppConfig | None:
     source = path or get_config_path()
     if not source.exists():
         return None
@@ -109,5 +110,5 @@ def load_config(path: Path | None = None) -> AppConfig | None:
     except (OSError, json.JSONDecodeError, TypeError) as exc:
         raise ValueError("The saved bridge configuration is invalid.") from exc
 
-    config.validate()
+    config.validate(require_files=require_files)
     return config

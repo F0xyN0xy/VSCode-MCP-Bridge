@@ -48,11 +48,17 @@ TEST_CONTENT = (
 
 
 async def main():
+    # Keep the MCP server workspace aligned with this checkout. CI may set
+    # MCP_WORKSPACE_ROOT to a separate temporary directory for other tests;
+    # this integration test creates fixtures directly under PROJECT_DIR.
+    server_environment = os.environ.copy()
+    server_environment["MCP_WORKSPACE_ROOT"] = str(PROJECT_DIR.parent.resolve())
+
     parameters = StdioServerParameters(
         command=sys.executable,
         args=[str(SERVER_FILE)],
         cwd=str(PROJECT_DIR),
-        env=os.environ.copy(),
+        env=server_environment,
     )
 
     test_directory = f"mcp-test-{uuid.uuid4().hex[:8]}"

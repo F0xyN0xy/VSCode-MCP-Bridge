@@ -36,7 +36,7 @@ The tool-annotation regression test also launches the real server over stdio in 
 
 The Git workflow integration test uses a disposable repository to check branch creation, dirty-tree switch refusal, switching, merged-only deletion, and project verification. It also verifies that the server starts when the default workspace does not yet exist and creates that directory only after an explicit project-creation request. Pull-request calls are checked for fail-closed behavior when no GitHub origin is configured; live GitHub API behavior requires a separately authenticated account and is not exercised by the offline suite.
 
-The update-module unit tests cover version parsing, release-asset selection, approved GitHub download hosts, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or execute the PowerShell folder-swap helper. The manager's manual update action is available only in packaged/frozen builds. Before release, test the exact published package by installing the previous release into a writable per-user folder, checking for v0.11.0, verifying the download, installing, and confirming that the updated manager and tunnel start correctly. Also test a controlled startup-failure build in a disposable folder to confirm rollback. Do not run rollback tests against a working installation.
+The update-module unit tests cover version parsing, release-asset selection, approved GitHub download hosts, checksum parsing and verification, required package contents, and rejection of archive traversal. They do not perform a live GitHub request or execute the PowerShell folder-swap helper. The manager's manual update action is available only in packaged/frozen builds. Before release, test the exact published package by installing the previous release into a writable per-user folder, checking for v0.12.0, verifying the download, installing, and confirming that the updated manager and tunnel start correctly. Also test a controlled startup-failure build in a disposable folder to confirm rollback. Do not run rollback tests against a working installation.
 
 ## 3. Editor diagnostics and static checks
 
@@ -89,7 +89,9 @@ The package script downloads the pinned embeddable Python runtime and tunnel-cli
 8. Repeat the manual desktop and tunnel acceptance steps.
 9. Record any missing dependency, setup prompt, architecture issue, or shutdown failure.
 
-ARM64 packaging must run on a native ARM64 Windows environment as enforced by the package script. The ARM64 release job first builds static OpenSSL with the repository's `.github/vcpkg-triplets/arm64-windows-static-md.cmake` overlay and exports `VCPKG_ROOT`, `VCPKGRS_TRIPLET`, `OPENSSL_DIR`, and `OPENSSL_STATIC` for both dependency-installation phases (`build.ps1` and `package-windows.ps1`). Static linking keeps the resulting cryptography extension from requiring separate OpenSSL DLLs in the portable ZIP. Do not claim ARM64 support from a successful x64 build; the native ARM64 job and a clean-device package smoke test must pass.
+Windows AMD64 and ARM64 packaging run as separate native matrix jobs on `windows-amd64` and `windows-arm64` runners. The workflow checks both the Windows host architecture and the Python interpreter architecture before packaging. The architecture-neutral Inno Setup bootstrap installer is compiled once on the AMD64 runner. ARM64 remains subject to a successful native build and clean-device acceptance test.
+
+Linux packaging is separate and covers the headless MCP server only. Follow [docs/LINUX.md](LINUX.md). The Forgejo Linux workflow expects native `linux-amd64` and `linux-arm64` runners, checks `uname -m`, runs Linux-compatible server tests, vendors Python dependencies on the matching architecture, and uploads `.tar.gz` packages with SHA-256 sidecars. The AMD64 job also uploads the architecture-neutral Linux setup script and checksum. It does not build the Windows manager or create a release automatically.
 
 ## 7. Encryption and privacy review
 
@@ -118,7 +120,7 @@ The portable package's first dependency installation exposed a Python user-site 
 
 Manual update installation is now connected to the packaged manager UI, but it has not yet passed Windows end-to-end acceptance. The unit tests do not execute the detached PowerShell helper or prove rollback on a real Windows installation. Do not claim the updater is fully validated until the published-release and controlled rollback checks above pass.
 
-These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.11.0 development branch. For v0.11.0, rerun the complete command list in section 2, rebuild both portable architectures through CI, and repeat the extracted-package smoke test against the exact artifacts attached to the release. Do not treat the developer build or a locally generated ZIP as proof that a published release artifact is correct.
+These results are a historical record from the v0.10.0 release cycle, not validation of the current v0.12.0 development branch. For v0.12.0, rerun the complete command list in section 2, build the Windows AMD64 package through Forgejo Actions, and repeat the extracted-package smoke test against the exact artifacts attached to the GitHub release. Windows ARM64 packaging still requires a native ARM64 Windows runner. Linux AMD64/ARM64 server packages use the separate workflow described above. Do not treat the developer build or a locally generated archive as proof that a published release artifact is correct.
 
 ## 9. Dependency security automation
 

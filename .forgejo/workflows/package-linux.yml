@@ -1,0 +1,150 @@
+name: Package Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_version:
+        description: "Version embedded in the package names (for example 0.12.0)"
+        required: true
+        type: string
+        default: "0.12.0"
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: package-linux-${{ github.ref }}
+  cancel-in-progress: false
+
+
+jobs:
+  linux:
+    name: Build and test Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: linux-amd64
+            arch: amd64
+            machine: x86_64
+          - runner: linux-arm64
+            arch: arm64
+            machine: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: VSCode-MCP-Bridge
+    steps:
+      - name: Check out source
+        uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          path: VSCode-MCP-Bridge
+          persist-credentials: false
+
+      - name: Validate native runner and select package version
+        env:
+          PACKAGE_VERSION_INPUT: ${{ github.event.inputs.package_version }}
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+        run: |
+          set -euo pipefail
+          ACTUAL_MACHINE="$(uname -m)"
+          if [[ "$ACTUAL_MACHINE" != "$EXPECTED_MACHINE" ]]; then
+            echo "Expected native $EXPECTED_MACHINE runner; got $ACTUAL_MACHINE." >&2
+            exit 1
+          fi
+
+          python3.12 --version
+          rm -rf .venv-linux
+          python3.12 -m venv .venv-linux
+          .venv-linux/bin/python --version
+          .venv-linux/bin/python -m pip --version
+          git --version
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$PACKAGE_VERSION_INPUT"
+          fi
+          if [[ -z "$VERSION" ]]; then
+            # Forgejo/act may omit workflow_dispatch inputs from the inputs
+            # context. Fall back to the version declared by the application.
+            VERSION="$(python3.12 - <<'PY'
+          import ast
+          from pathlib import Path
+
+          tree = ast.parse(Path("bridge_manager/__init__.py").read_text(encoding="utf-8"))
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and any(
+                  isinstance(target, ast.Name) and target.id == "__version__"
+                  for target in node.targets
+              ):
+                  print(ast.literal_eval(node.value))
+                  break
+          else:
+              raise SystemExit("Could not determine package version from bridge_manager/__init__.py.")
+          PY
+            )"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid package version: $VERSION" >&2
+            exit 2
+          fi
+
+          echo "PACKAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/mcp-workspace"
+          echo "MCP_WORKSPACE_ROOT=$RUNNER_TEMP/mcp-workspace" >> "$GITHUB_ENV"
+
+      - name: Install server dependencies
+        run: |
+          set -euo pipefail
+          .venv-linux/bin/python -m pip install --upgrade pip
+          .venv-linux/bin/python -m pip install -r requirements-server.txt
+
+      - name: Validate installer scripts
+        run: bash -n package-linux.sh start-linux.sh install-linux.sh
+
+      - name: Compile Python sources
+        run: .venv-linux/bin/python -m compileall -q server.py activity_log.py tool_errors.py git_tools.py git_workflow_tools.py vscode_diagnostics.py bridge_manager tests
+
+      - name: Run activity log tests
+        run: .venv-linux/bin/python -m unittest discover -s tests -p "test_activity_log.py" -v
+
+      - name: Run filesystem security tests
+        run: .venv-linux/bin/python -m unittest discover -s tests -p "test_filesystem_security.py" -v
+
+      - name: Run MCP stdio end-to-end tests
+        run: .venv-linux/bin/python -m unittest discover -s tests -p "test_mcp_e2e.py" -v
+
+      - name: Build native Linux package
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          chmod +x package-linux.sh start-linux.sh install-linux.sh
+          PYTHON="$PWD/.venv-linux/bin/python" ./package-linux.sh "$PACKAGE_ARCH" "$PACKAGE_VERSION"
+          mkdir -p dist/release
+          install -m 755 install-linux.sh dist/release/VSCodeMCPBridge-Setup-linux.sh
+          (cd dist/release && sha256sum VSCodeMCPBridge-Setup-linux.sh > VSCodeMCPBridge-Setup-linux.sh.sha256)
+
+      - name: Upload Linux portable package
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: VSCodeMCPBridge-Linux-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            VSCode-MCP-Bridge/dist/release/*.tar.gz
+            VSCode-MCP-Bridge/dist/release/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Linux setup installer
+        if: matrix.arch == 'amd64'
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: VSCodeMCPBridge-Linux-Setup-${{ github.run_id }}
+          path: |
+            VSCode-MCP-Bridge/dist/release/VSCodeMCPBridge-Setup-linux.sh
+            VSCode-MCP-Bridge/dist/release/VSCodeMCPBridge-Setup-linux.sh.sha256
+          if-no-files-found: error
+          retention-days: 30

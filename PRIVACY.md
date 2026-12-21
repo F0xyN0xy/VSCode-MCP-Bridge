@@ -1,14 +1,14 @@
 # Privacy Policy
 
-Last updated: 2 December 2026
+Last updated: 6 December 2026
 
 ## Scope
 
-This policy describes the VS Code MCP Bridge source project, its Windows desktop manager, and the companion VS Code diagnostics extension. It does not replace the privacy policies of GitHub, OpenAI, the MCP client you choose, or any tunnel/relay provider.
+This policy describes the VS Code MCP Bridge source project, its Windows desktop manager, its headless Linux MCP server package, and the companion VS Code diagnostics extension. It does not replace the privacy policies of GitHub, OpenAI, the MCP client you choose, or any tunnel/relay provider.
 
 ## No project-operated account or analytics service
 
-The project does not operate a hosted account system, telemetry collector, analytics service, or central workspace-content backend. The bridge is designed to run locally for one Windows user. The project maintainers do not receive a copy of your workspace files merely because you install or run the bridge.
+The project does not operate a hosted account system, telemetry collector, analytics service, or central workspace-content backend. The bridge is designed to run locally for one user. The project maintainers do not receive a copy of your workspace files merely because you install or run the bridge.
 
 The source project does not intentionally send workspace contents to a project-maintained server. Tool results are returned to the MCP client that called the tool; that client may transmit prompts, file contents, tool arguments, results, or diagnostics to its own service according to its own settings and privacy policy.
 
@@ -21,6 +21,8 @@ Depending on which features you use, the bridge may read or modify:
 - VS Code Problems diagnostics exported by the companion extension, including diagnostic messages, file paths, ranges, and source labels.
 - Non-secret desktop-manager settings stored under the Windows user's AppData VSCodeMCPBridge directory.
 - The Runtime API key stored by the desktop manager in Windows Credential Manager.
+
+The activity history is stored locally. On Windows manager runs, the default path is `%APPDATA%\VSCodeMCPBridge\logs\agent-activity.jsonl`; Linux server runs write it only when `MCP_ACTIVITY_LOG` is set. Entries may include timestamps, tool names, selected arguments such as project names, paths, and search queries, outcome, duration, error text, and a short allowlisted result summary. Search queries are truncated, and common secret patterns are redacted on a best-effort basis. File contents, write-file content payloads, and arbitrary tool result payloads are not intentionally recorded. Redaction is not guaranteed to detect every secret, so review logs before sharing them. The log is local and is not uploaded by the bridge itself.
 
 The diagnostics extension writes snapshots to the Windows user's AppData VSCodeMCPBridge/diagnostics directory. These snapshots are local files. Diagnostic messages can include local paths or source snippets. When a connected MCP client requests diagnostics, the returned information is provided to that client and may be processed by its service.
 
@@ -42,7 +44,7 @@ The bridge does not claim application-level end-to-end encryption. HTTPS transpo
 
 ## Retention and deletion
 
-The bridge does not maintain a project-operated remote database of workspace contents. Local files, Git history, diagnostic snapshots, desktop settings, and credentials remain subject to the storage and retention behavior of Windows, Git, the MCP client, GitHub, and any configured tunnel provider.
+The bridge does not maintain a project-operated remote database of workspace contents. Local files, Git history, diagnostic snapshots, activity logs, desktop settings, and credentials remain subject to the storage and retention behavior of the operating system, Git, the MCP client, GitHub, and any configured tunnel provider. Activity logs rotate locally when their size limit is reached; users can remove the log files from their configured log directory.
 
 You can remove local diagnostic snapshots from the AppData VSCodeMCPBridge/diagnostics directory, uninstall the companion extension, stop or remove the tunnel configuration, and delete locally stored project files using the relevant Windows or application controls. Removing a local copy does not delete copies already sent to GitHub, an MCP client, or a tunnel provider.
 

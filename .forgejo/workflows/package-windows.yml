@@ -143,7 +143,7 @@ jobs:
             throw "Invalid package version for Windows setup installer: '$packageVersion'."
           }
           Write-Host "Building setup installer version: $packageVersion"
-          .\build-installer.ps1 -AppVersion $packageVersion
+          .\build-installer.ps1 -AppVersion $packageVersion -Bootstrap
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer compilation failed." }
 
       - name: Upload Windows portable package

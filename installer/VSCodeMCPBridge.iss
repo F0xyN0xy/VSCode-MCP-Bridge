@@ -37,6 +37,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "bootstrap.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+#ifdef LocalPackage
+Source: "..\dist\installer\VSCodeMCPBridge-local.zip"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "..\dist\installer\VSCodeMCPBridge-local.zip.sha256"; DestDir: "{tmp}"; Flags: dontcopy
+#endif
 
 [Icons]
 Name: "{autoprograms}\VS Code MCP Bridge"; Filename: "{app}\app\VSCodeMCPBridge.exe"; WorkingDir: "{app}\app"
@@ -64,12 +68,20 @@ begin
   Parameters :=
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' + AddQuotes(ScriptPath) +
     ' -InstallDirectory ' + AddQuotes(ExpandConstant('{app}\app'));
+#ifdef LocalPackage
+  ExtractTemporaryFile('VSCodeMCPBridge-local.zip');
+  ExtractTemporaryFile('VSCodeMCPBridge-local.zip.sha256');
+  Parameters := Parameters +
+    ' -PackagePath ' + AddQuotes(ExpandConstant('{tmp}\VSCodeMCPBridge-local.zip')) +
+    ' -PackageChecksumPath ' + AddQuotes(ExpandConstant('{tmp}\VSCodeMCPBridge-local.zip.sha256')) +
+    ' -PackageArchitecture {#LocalPackageArchitecture}';
+#endif
 
   if not Exec(
     ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
-    Result := 'Could not start Windows PowerShell to download the matching package.';
+    Result := 'Could not start Windows PowerShell to install the matching package.';
     exit;
   end;
 

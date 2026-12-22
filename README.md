@@ -186,7 +186,7 @@ Output: `dist\VSCodeMCPBridge\VSCodeMCPBridge.exe`. This is a PyInstaller one-fo
 
 The package builder assembles the manager, embedded Python runtime, MCP server files, and official OpenAI tunnel-client archive. It resolves the newest stable upstream release that contains the matching Windows AMD64 full-client ZIP, verifies the ZIP against the release's `SHA256SUMS.txt`, and records the selected version and checksum in `TUNNEL-CLIENT-METADATA.txt`. It creates a versioned ZIP and SHA-256 sidecar in `dist\release`.
 
-**3. Inno Setup bootstrap installer**
+**3. Inno Setup installer**
 
 Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3+ or 7, then run:
 
@@ -194,11 +194,13 @@ Install [Inno Setup](https://jrsoftware.org/isdl.php) 6.3+ or 7, then run:
 .\build-installer.ps1 -AppVersion 0.12.0
 ```
 
-Output: `dist\installer\VSCodeMCPBridge-Setup.exe` and its SHA-256 sidecar. The installer itself is architecture-neutral. At install time, `installer\bootstrap.ps1` detects native Windows architecture, selects the matching portable ZIP from the latest stable GitHub release, verifies the ZIP checksum, validates archive paths and required files, and installs the package under the current user's LocalAppData Programs directory. The existing manager configuration remains under `%APPDATA%\VSCodeMCPBridge`, outside the application folder.
+The default local build first runs `package-windows.ps1`, rebuilding the manager and assembling a portable package from the current checkout. It embeds that package and its SHA-256 sidecar into `dist\installer\VSCodeMCPBridge-Setup.exe`. The resulting installer is self-contained and installs the exact source version that was just built; it does not silently fetch an older GitHub release. A local installer targets the architecture of the build machine (AMD64 or ARM64), and the package-building step needs internet access to obtain the embedded Python runtime and official OpenAI tunnel-client.
 
-The Forgejo Actions **Package Windows** workflow builds both native Windows architectures. It expects `windows-amd64` and `windows-arm64` runners. The architecture-neutral Inno Setup installer is compiled once on AMD64. The workflow uploads each portable ZIP separately and uploads the setup installer as a separate artifact. It does not publish a release automatically; attach the reviewed ZIPs, checksums, setup EXE, and setup checksum to a GitHub release.
+To compile the architecture-neutral release bootstrapper instead, use `.\build-installer.ps1 -AppVersion 0.12.0 -Bootstrap`. That installer downloads the matching package from the latest stable GitHub release at install time, verifies its checksum, validates archive paths and required files, and installs under the current user's LocalAppData Programs directory. The existing manager configuration remains under `%APPDATA%\VSCodeMCPBridge`, outside the application folder.
 
-The installer requires an internet connection and a published stable release with the matching architecture ZIP and checksum. It does not elevate privileges. Close the Bridge manager before reinstalling or upgrading. Review third-party notices and test the installer on clean Windows systems of each supported architecture before publishing a release.
+The Forgejo Actions **Package Windows** workflow builds both native Windows architectures. It expects `windows-amd64` and `windows-arm64` runners. CI explicitly compiles the architecture-neutral bootstrap installer once on AMD64, because the two architecture jobs run independently. The workflow uploads each portable ZIP separately and uploads the setup installer as a separate artifact. It does not publish a release automatically; attach the reviewed ZIPs, checksums, setup EXE, and setup checksum to a GitHub release.
+
+Neither installer requires administrator privileges. The self-contained local installer needs no internet connection at install time; the `-Bootstrap` variant requires internet access and a published stable release with the matching architecture ZIP and checksum. Close the Bridge manager before reinstalling or upgrading. Review third-party notices and test installers on clean Windows systems of each supported architecture before publishing a release.
 
 ## Build the Linux server package
 
@@ -269,7 +271,7 @@ The main VS Code MCP Bridge project is licensed under the [MIT License](LICENSE)
 
 - The workspace path may need adjustment on Windows systems where Documents is redirected to OneDrive.
 - Linux support covers the headless MCP server on AMD64 and ARM64 only. The desktop manager, Windows Credential Manager integration, Windows tray controls, updater, and bundled tunnel-client orchestration are not included in Linux archives.
-- The PyInstaller developer output is manager-only. The Inno Setup installer downloads a complete matching Windows package from the latest stable GitHub release; a published release must contain both architecture-specific ZIPs and their SHA-256 sidecars.
+- The PyInstaller developer output is manager-only. The default local Inno Setup build embeds a complete package built from the current checkout and targets the build machine's architecture. The optional `-Bootstrap` installer downloads a matching package from the latest stable GitHub release; that release must contain both architecture-specific ZIPs and their SHA-256 sidecars.
 - Packaged Windows builds now expose a manual **Check for updates** action. It checks the latest stable GitHub release for the current architecture, verifies the downloaded ZIP against its SHA-256 sidecar, validates the archive, and stages it beside the installation. After explicit confirmation, a detached helper closes the manager, swaps the installation, starts the new manager, and restores the previous folder if the new process exits during its initial startup check. Source/developer runs cannot self-update. The update flow still needs Windows end-to-end testing against a real published v0.12.0 release; install folders must be writable by the current user.
 - Tray support depends on pystray and Pillow and may be unavailable in unusual Windows desktop environments.
 - Startup registration is per-user and depends on the manager executable or source checkout remaining at the same path.

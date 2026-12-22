@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$InstallDirectory
+    [string]$InstallDirectory,
+    [string]$PackagePath = "",
+    [string]$PackageChecksumPath = "",
+    [string]$PackageArchitecture = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -320,39 +323,72 @@ try {
 
     Set-InstallProgress -Status "Detecting Windows architecture..." -Percent 10
     $architecture = Get-TargetArchitecture
-    Set-InstallProgress -Status "Detected Windows $architecture. Checking the latest release..." -Percent 14
+    $archiveAsset = $null
+    $checksumAsset = $null
+    $archiveName = ""
+    $version = ""
 
-    Set-InstallProgress -Status "Checking GitHub for the latest stable release..." -Percent 16 -Indeterminate
-    $release = Invoke-RestMethod -Uri $LatestReleaseApi -Headers @{
-        Accept = "application/vnd.github+json"
-        "User-Agent" = "VSCodeMCPBridge-Setup"
-        "X-GitHub-Api-Version" = "2022-11-28"
-    } -TimeoutSec 30
+    if (-not [string]::IsNullOrWhiteSpace($PackagePath)) {
+        if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $PackageChecksumPath -PathType Leaf)) {
+            throw "The embedded local package or its SHA-256 file is missing."
+        }
+        if ($PackageArchitecture -cne $architecture) {
+            throw "This installer contains a $PackageArchitecture package, but this computer requires $architecture. Build the installer on the matching Windows architecture."
+        }
 
-    if ($release.draft -or $release.prerelease) {
-        throw "GitHub did not return a stable release."
+        $localChecksumText = (Get-Content -LiteralPath $PackageChecksumPath -Raw).Trim()
+        if ($localChecksumText -notmatch "^[0-9a-fA-F]{64}\s+\*?(.+)\z") {
+            throw "The embedded local package checksum has an invalid format."
+        }
+        $archiveName = $Matches[1].Trim()
+        if ($archiveName -notmatch "^VSCodeMCPBridge-(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)-windows-(amd64|arm64)\.zip\z") {
+            throw "The embedded package checksum refers to an unexpected archive name."
+        }
+        $version = $Matches[1]
+        if ($Matches[2] -cne $architecture) {
+            throw "The embedded package checksum identifies a different Windows architecture."
+        }
+        $checksumName = "$archiveName.sha256"
+        $localPackageSize = (Get-Item -LiteralPath $PackagePath).Length
+        if ($localPackageSize -le 0 -or $localPackageSize -gt $MaximumArchiveBytes) {
+            throw "The embedded local package size is outside the permitted limit."
+        }
+        Set-InstallProgress -Status "Using VS Code MCP Bridge $version built from the current source ($architecture)..." -Percent 14
     }
+    else {
+        Set-InstallProgress -Status "Checking GitHub for the latest stable release..." -Percent 16 -Indeterminate
+        $release = Invoke-RestMethod -Uri $LatestReleaseApi -Headers @{
+            Accept = "application/vnd.github+json"
+            "User-Agent" = "VSCodeMCPBridge-Setup"
+            "X-GitHub-Api-Version" = "2022-11-28"
+        } -TimeoutSec 30
 
-    $version = ([string]$release.tag_name) -replace "^v", ""
-    if ($version -notmatch "^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$") {
-        throw "The latest GitHub release has an unsupported version tag."
+        if ($release.draft -or $release.prerelease) {
+            throw "GitHub did not return a stable release."
+        }
+
+        $version = ([string]$release.tag_name) -replace "^v", ""
+        if ($version -notmatch "^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\z") {
+            throw "The latest GitHub release has an unsupported version tag."
+        }
+
+        $archiveName = "VSCodeMCPBridge-$version-windows-$architecture.zip"
+        $checksumName = "$archiveName.sha256"
+        $archiveAsset = @($release.assets | Where-Object { $_.name -ceq $archiveName })
+        $checksumAsset = @($release.assets | Where-Object { $_.name -ceq $checksumName })
+
+        if ($archiveAsset.Count -ne 1 -or $checksumAsset.Count -ne 1) {
+            throw "The latest release does not yet contain both $architecture package assets. Try again after the release packaging workflow completes."
+        }
+
+        if ([int64]$archiveAsset[0].size -le 0 -or [int64]$archiveAsset[0].size -gt $MaximumArchiveBytes) {
+            throw "The release archive size is outside the permitted limit."
+        }
+
+        Assert-GitHubReleaseAssetUrl -Url ([string]$archiveAsset[0].browser_download_url)
+        Assert-GitHubReleaseAssetUrl -Url ([string]$checksumAsset[0].browser_download_url)
     }
-
-    $archiveName = "VSCodeMCPBridge-$version-windows-$architecture.zip"
-    $checksumName = "$archiveName.sha256"
-    $archiveAsset = @($release.assets | Where-Object { $_.name -ceq $archiveName })
-    $checksumAsset = @($release.assets | Where-Object { $_.name -ceq $checksumName })
-
-    if ($archiveAsset.Count -ne 1 -or $checksumAsset.Count -ne 1) {
-        throw "The latest release does not yet contain both $architecture package assets. Try again after the release packaging workflow completes."
-    }
-
-    if ([int64]$archiveAsset[0].size -le 0 -or [int64]$archiveAsset[0].size -gt $MaximumArchiveBytes) {
-        throw "The release archive size is outside the permitted limit."
-    }
-
-    Assert-GitHubReleaseAssetUrl -Url ([string]$archiveAsset[0].browser_download_url)
-    Assert-GitHubReleaseAssetUrl -Url ([string]$checksumAsset[0].browser_download_url)
 
     $downloadDirectory = Join-Path ([IO.Path]::GetTempPath()) ("VSCodeMCPBridge-" + [Guid]::NewGuid().ToString("N"))
     $stageDirectory = "$InstallDirectory.staging-$PID"
@@ -364,13 +400,20 @@ try {
         $archivePath = Join-Path $downloadDirectory $archiveName
         $checksumPath = Join-Path $downloadDirectory $checksumName
 
-        Set-InstallProgress -Status "Downloading VS Code MCP Bridge $version ($architecture)..." -Percent 18
-        Invoke-DownloadWithProgress -Url ([string]$archiveAsset[0].browser_download_url) -Destination $archivePath -Description "Downloading package" -StartPercent 18 -PercentRange 38
-        Set-InstallProgress -Status "Downloading checksum..." -Percent 57 -Indeterminate
-        Invoke-WebRequest -Uri $checksumAsset[0].browser_download_url -OutFile $checksumPath -TimeoutSec 30
+        if (-not [string]::IsNullOrWhiteSpace($PackagePath)) {
+            Set-InstallProgress -Status "Preparing the embedded local package..." -Percent 18
+            Copy-Item -LiteralPath $PackagePath -Destination $archivePath
+            Copy-Item -LiteralPath $PackageChecksumPath -Destination $checksumPath
+        }
+        else {
+            Set-InstallProgress -Status "Downloading VS Code MCP Bridge $version ($architecture)..." -Percent 18
+            Invoke-DownloadWithProgress -Url ([string]$archiveAsset[0].browser_download_url) -Destination $archivePath -Description "Downloading package" -StartPercent 18 -PercentRange 38
+            Set-InstallProgress -Status "Downloading checksum..." -Percent 57 -Indeterminate
+            Invoke-WebRequest -Uri $checksumAsset[0].browser_download_url -OutFile $checksumPath -TimeoutSec 30
 
-        if ((Get-Item -LiteralPath $archivePath).Length -ne [int64]$archiveAsset[0].size) {
-            throw "The downloaded archive size does not match GitHub's release metadata."
+            if ((Get-Item -LiteralPath $archivePath).Length -ne [int64]$archiveAsset[0].size) {
+                throw "The downloaded archive size does not match GitHub release metadata."
+            }
         }
 
         Set-InstallProgress -Status "Verifying package integrity (SHA-256)..." -Percent 60 -Indeterminate

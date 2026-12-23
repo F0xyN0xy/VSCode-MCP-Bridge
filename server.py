@@ -63,7 +63,7 @@ server = MCPServer(
         "project tests/builds were not run unless you actually ran them separately. "
         "Never claim that unexecuted checks passed. Only create GitHub pull requests "
         "or delete local branches when the user explicitly requested that action. "
-        "Never merge a pull request unless the user explicitly requests and approves it. " "The VS Code companion extension can report editor focus, open/close workspace tabs, and visibly type file contents. Use vscode_type_text when visible editing is desired; it automatically falls back to a safe immediate file write when VS Code is not focused."
+        "Never merge a pull request unless the user explicitly requests and approves it. " "The VS Code companion extension can report editor focus, open/close workspace tabs, and visibly type file contents. Use vscode_type_text when visible editing is desired; it automatically falls back to a safe immediate file write when VS Code is not focused. For Godot projects, call godot_list_tools first to discover the tools in the project .vscode/mcp.json, then use godot_call_tool with a listed tool name and its schema. Godot calls may modify project files or live editor state."
     ),
 )
 
@@ -1144,6 +1144,12 @@ from vscode_editor import register_vscode_editor_tools
 register_vscode_editor_tools(
     server, get_project, resolve_inside, resolve_write_target, is_sensitive_file
 )
+
+
+# Optional forwarding to the Godot MCP server configured per project.
+from godot_proxy import register_godot_proxy_tools
+
+register_godot_proxy_tools(server, get_project, resolve_inside)
 
 
 if __name__ == "__main__":

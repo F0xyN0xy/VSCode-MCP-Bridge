@@ -6,6 +6,7 @@ All notable user-facing changes to VS Code MCP Bridge are documented here.
 
 ### Added
 
+- Add project-scoped Godot MCP discovery and tool forwarding through the existing bridge, using the Godot server entry in `.vscode/mcp.json`.
 - Add a desktop-manager CLI for version, status, configuration validation, diagnostics, and log inspection.
 - Add companion-extension editor controls for opening/closing workspace files, reporting VS Code focus, and progressively typing file contents when the editor is active.
 - Fall back to atomic API-based file writes when VS Code is unfocused, keeping background editing fast.

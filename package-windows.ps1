@@ -147,7 +147,7 @@ Remove-Item $GetPip -Force
 Copy-Item (Join-Path $ManagerDirectory "*") $Stage -Recurse
 $ServerDirectory = Join-Path $Stage "server"
 New-Item -ItemType Directory -Force -Path $ServerDirectory | Out-Null
-$ServerFiles = @("server.py", "activity_log.py", "tool_errors.py", "git_tools.py", "git_workflow_tools.py", "vscode_diagnostics.py", "vscode_editor.py")
+$ServerFiles = @("server.py", "activity_log.py", "tool_errors.py", "git_tools.py", "git_workflow_tools.py", "vscode_diagnostics.py", "vscode_editor.py", "godot_proxy.py")
 foreach ($File in $ServerFiles) { Copy-Item (Join-Path $Root $File) $ServerDirectory }
 Copy-Item (Join-Path $Root "bridge_manager") (Join-Path $ServerDirectory "bridge_manager") -Recurse
 Get-ChildItem (Join-Path $ServerDirectory "bridge_manager") -Directory -Filter "__pycache__" -Recurse | Remove-Item -Recurse -Force

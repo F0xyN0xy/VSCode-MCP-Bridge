@@ -49,6 +49,8 @@ EXPECTED_TOOLS = {
     "git_get_pull_request": (True, False, True, True),
     "git_create_pull_request": (False, False, False, True),
     "verify_project": (True, False, True, False),
+    "godot_list_tools": (True, False, True, False),
+    "godot_call_tool": (False, True, False, False),
 }
 HINT_FIELDS = (
     "readOnlyHint",
